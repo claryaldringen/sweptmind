@@ -5,6 +5,7 @@
 import { defaultCache } from "@serwist/turbopack/worker";
 import type { PrecacheEntry, SerwistGlobalConfig } from "serwist";
 import { Serwist } from "serwist";
+import { handleNavigation, PAGES_CACHE, prewarmPages } from "../lib/sw/page-cache";
 
 declare global {
   interface WorkerGlobalScope extends SerwistGlobalConfig {
@@ -32,51 +33,45 @@ self.addEventListener("message", (event) => {
 // Pre-warm cache with key app routes after activation
 const APP_SHELL_ROUTES = ["/context", "/planned", "/settings"];
 
+const openPagesCache = () => caches.open(PAGES_CACHE);
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    (async () => {
-      const cache = await caches.open("pages");
-      for (const route of APP_SHELL_ROUTES) {
-        try {
-          const response = await fetch(route);
-          if (response.ok) {
-            await cache.put(route, response);
-          }
-        } catch {
-          // Skip — will be cached on first visit
-        }
-      }
-    })(),
+    prewarmPages(APP_SHELL_ROUTES, {
+      fetch: (url) => fetch(url),
+      openCache: openPagesCache,
+      origin: self.location.origin,
+    }).catch(() => {}),
   );
 });
+
+async function offlineFallback(request: Request): Promise<Response> {
+  const cached = await caches.match(request);
+  if (cached) return cached;
+  const offlinePage = await caches.match("/~offline");
+  return (
+    offlinePage ??
+    new Response("Offline", {
+      status: 503,
+      headers: { "Content-Type": "text/plain" },
+    })
+  );
+}
 
 // Handle navigation requests with guaranteed offline fallback.
 // Registered BEFORE serwist.addEventListeners() so we intercept navigations first.
 // Serwist still handles all non-navigation requests (JS, CSS, images, API, RSC payloads).
+// Network first with a timeout, then the cached page, then the precached offline page.
 self.addEventListener("fetch", (event) => {
   if (event.request.mode === "navigate") {
     event.respondWith(
-      (async () => {
-        try {
-          const response = await fetch(event.request);
-          // Cache successful navigation for offline use
-          const cache = await caches.open("pages");
-          cache.put(event.request, response.clone());
-          return response;
-        } catch {
-          // Network failed — try cache, then precached offline page
-          const cached = await caches.match(event.request);
-          if (cached) return cached;
-          const offlinePage = await caches.match("/~offline");
-          return (
-            offlinePage ??
-            new Response("Offline", {
-              status: 503,
-              headers: { "Content-Type": "text/plain" },
-            })
-          );
-        }
-      })(),
+      handleNavigation(event.request, {
+        fetch: (request) => fetch(request),
+        openCache: openPagesCache,
+        fallback: offlineFallback,
+        waitUntil: (promise) => event.waitUntil(promise),
+        origin: self.location.origin,
+      }),
     );
   }
 });
