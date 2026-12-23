@@ -172,6 +172,8 @@ export const en: Dictionary = {
     syncing: "Syncing… ({count})",
     syncError: "Sync failed",
     pendingChanges: "{count} pending changes",
+    syncFailedChanges: "Some offline changes could not be saved ({count})",
+    syncFailedDismiss: "Dismiss",
   },
   landing: {
     tagline: "Stay organized, get things done. A GTD-inspired task management app.",

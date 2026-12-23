@@ -178,6 +178,8 @@ export const es: Dictionary = {
     syncing: "Sincronizando… ({count})",
     syncError: "Error de sincronización",
     pendingChanges: "{count} cambios pendientes",
+    syncFailedChanges: "Algunos cambios sin conexión no se pudieron guardar ({count})",
+    syncFailedDismiss: "Cerrar",
   },
   landing: {
     tagline: "Pon orden y saca las cosas adelante. Una app de gestión de tareas inspirada en GTD.",

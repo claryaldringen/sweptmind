@@ -166,6 +166,8 @@ export interface Dictionary {
     syncing: string;
     syncError: string;
     pendingChanges: string;
+    syncFailedChanges: string;
+    syncFailedDismiss: string;
   };
   landing: {
     tagline: string;
