@@ -224,7 +224,10 @@ export function TaskRecurrence({
                   size="sm"
                   className={cn(
                     "w-full justify-start",
-                    recurrence === type && "bg-accent",
+                    // A stored anchor day ("MONTHLY:1:31") is still the plain monthly/yearly choice
+                    (recurrence === type ||
+                      (type !== "WEEKLY" && parsed?.type === type && parsed.interval === 1)) &&
+                      "bg-accent",
                     type === "WEEKLY" && parsed?.type === "WEEKLY" && "bg-accent",
                   )}
                   onClick={() =>

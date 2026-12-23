@@ -142,6 +142,8 @@ export const cs: Dictionary = {
     importError: "Import se nezdařil. Zkontroluj formát souboru.",
     importEmpty: "CSV soubor neobsahuje žádné úkoly.",
     importTaskCount: "{count} úkolů",
+    importInvalidDates:
+      "U {count} úkolů se nepodařilo přečíst datum (např. „{example}“) – naimportují se bez termínu.",
     importListCount: "{count} seznamů",
     importConfirm: "Importovat",
     importing: "Importování...",

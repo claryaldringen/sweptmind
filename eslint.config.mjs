@@ -22,6 +22,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Build artifacts
     "apps/desktop/dist/**",
+    // Worktrees of parallel agents (full copies of the repo with their own builds)
+    ".claude/**",
   ]),
 ]);
 

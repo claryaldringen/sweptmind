@@ -190,6 +190,9 @@ export class TaskSharingService {
     const sourceTask = await this.taskRepo.findByIdUnchecked(sourceTaskId);
     if (!sourceTask) return;
     if (!sourceTask.shareCompletionMode) return; // No rule configured
+    // A recurring task rolls to its next occurrence instead of being completed for good,
+    // so there is nothing to complete or move for everyone
+    if (sourceTask.recurrence) return;
 
     const mode = sourceTask.shareCompletionMode;
     const action = sourceTask.shareCompletionAction ?? "complete";

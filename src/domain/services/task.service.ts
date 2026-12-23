@@ -10,7 +10,7 @@ import type { IListRepository } from "../repositories/list.repository";
 import type { IStepRepository } from "../repositories/step.repository";
 import type { List } from "../entities/list";
 import type { IUserRepository } from "../repositories/user.repository";
-import { alignDueDateToRecurrence, nextOccurrenceFrom } from "./recurrence";
+import { alignDueDateToRecurrence, nextOccurrenceFrom, withRecurrenceAnchor } from "./recurrence";
 import { computeDefaultReminder } from "./task-visibility";
 import { resolveTimeZone, toLocalDateTime } from "./task-notifications";
 import {
@@ -80,6 +80,10 @@ export class TaskService {
     private readonly tagRepo?: ITagRepository,
     private readonly userRepo?: Pick<IUserRepository, "getTimeZone">,
     private readonly locationRepo?: Pick<ILocationRepository, "findById">,
+    /** Removes attachment files from disk; their rows go with the task by cascade. */
+    private readonly attachmentFiles?: {
+      deleteFilesForTasks(userId: string, taskIds: string[]): Promise<number>;
+    },
   ) {}
 
   /** Runs a side effect (calendar, sharing) without making the caller wait or fail. */
@@ -274,6 +278,17 @@ export class TaskService {
       updates.forceCalendarSync = input.forceCalendarSync ?? false;
     if (input.skipMissedRecurrence !== undefined)
       updates.skipMissedRecurrence = input.skipMissedRecurrence ?? false;
+
+    // A monthly series set on the 29th–31st (or a yearly one on Feb 29) remembers that day,
+    // so a shorter month doesn't pull it to the 28th for good
+    const recurrence = "recurrence" in updates ? updates.recurrence : task.recurrence;
+    const dueDate = "dueDate" in updates ? updates.dueDate : task.dueDate;
+    const dayMoved =
+      "dueDate" in updates && updates.dueDate?.slice(0, 10) !== task.dueDate?.slice(0, 10);
+    if (recurrence && ("recurrence" in updates || dayMoved)) {
+      const anchored = withRecurrenceAnchor(recurrence, dueDate ?? null);
+      if (anchored !== task.recurrence) updates.recurrence = anchored;
+    }
     return updates;
   }
 
@@ -342,6 +357,7 @@ export class TaskService {
 
     if (options.deleteFromCalendar) await this.deleteCalendarEvents(userId, [id]);
     await this.notifyOwnerDeleted([id]);
+    await this.attachmentFiles?.deleteFilesForTasks(userId, [id]);
     await this.taskRepo.delete(id, userId);
 
     return true;
@@ -542,6 +558,7 @@ export class TaskService {
 
     if (options.deleteFromCalendar) await this.deleteCalendarEvents(userId, ownedIds);
     await this.notifyOwnerDeleted(ownedIds);
+    await this.attachmentFiles?.deleteFilesForTasks(userId, ownedIds);
     await this.taskRepo.deleteMany(ownedIds, userId);
     return true;
   }
@@ -683,6 +700,7 @@ export class TaskService {
       sortOrder: (maxSort ?? -1) + 1,
     });
 
+    await this.attachmentFiles?.deleteFilesForTasks(userId, [taskId]);
     // The steps become tasks and the original task goes away in one transaction
     await this.taskRepo.replaceWithTasks(
       taskId,

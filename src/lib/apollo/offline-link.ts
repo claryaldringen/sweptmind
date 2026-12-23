@@ -20,10 +20,10 @@ interface QueueTarget {
 export const NEVER_QUEUED_MUTATIONS: ReadonlySet<string> = new Set([
   "Register",
   "DeleteAccount",
-  "CreateCheckoutSession",
+  "StartPremiumPayment",
+  "CheckPayment",
+  "CancelPayment",
   "CreateCustomerPortalSession",
-  "VerifyBankPayment",
-  "GenerateBankTransferQR",
   "CreateApiToken",
   "RevokeApiToken",
   "GetCalendarToken",
@@ -36,7 +36,7 @@ export const NEVER_QUEUED_MUTATIONS: ReadonlySet<string> = new Set([
   "Disconnect",
   "AnalyzeTask",
   "ImportTasks",
-  "RegisterAttachment",
+  "DeleteAttachment",
 ]);
 
 function isMutation(operation: ApolloLink.Operation): boolean {

@@ -1,16 +1,11 @@
 import { signOut } from "next-auth/react";
 import { getLocationAdapter, getPlatform, getPushAdapter } from "@sweptmind/native-bridge";
 import { removeNativePushSubscription } from "@/hooks/use-native-push";
-import { CACHE_KEY } from "@/lib/apollo/client";
+import { clearClientData } from "@/lib/apollo/clear-client-data";
 import { nativePreferences } from "@/lib/native-preferences";
 
 /** A step that can't reach the server (offline) must not keep the user signed in. */
 const STEP_TIMEOUT_MS = 5000;
-
-/** The part of ApolloClient the cleanup needs. */
-interface ClearableStore {
-  clearStore(): Promise<unknown>;
-}
 
 function withTimeout<T>(promise: Promise<T>, ms = STEP_TIMEOUT_MS): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -71,32 +66,12 @@ async function removeDevicePush(native: boolean): Promise<void> {
 }
 
 /**
- * Drops the cached data of the account, including the copy kept for offline use.
- *
- * JOIN POINT: src/lib/apollo is getting an exported `clearClientData()` (async, no
- * arguments) that does this and more. After the merge replace the body of this helper with
- * `await clearClientData()` and drop the `client` parameter here and in signOutAndCleanUp.
- */
-async function clearCachedClientData(client: ClearableStore | undefined): Promise<void> {
-  await client?.clearStore().catch(() => {});
-  try {
-    localStorage.removeItem(CACHE_KEY);
-  } catch {
-    // Storage unavailable — nothing persisted
-  }
-}
-
-/**
  * Signs out and leaves nothing of the account on the device: no push reminders, no location
  * reminders (the OS would keep announcing the stored task titles) and no cached data.
  * Per-device preferences (push switched off, location reminders on) stay — whoever signs in
  * next gets their own data registered again by the app.
  */
-export async function signOutAndCleanUp(options: {
-  /** The Apollo client whose cache holds the account's data. */
-  client?: ClearableStore;
-  callbackUrl?: string;
-}): Promise<void> {
+export async function signOutAndCleanUp(options: { callbackUrl?: string } = {}): Promise<void> {
   const platform = getPlatform();
   const native = platform === "ios" || platform === "android";
 
@@ -104,7 +79,8 @@ export async function signOutAndCleanUp(options: {
   if (native) {
     await step("geofences", () => getLocationAdapter().removeAllGeofences());
   }
-  await step("cache", () => clearCachedClientData(options.client));
+  // Apollo store, its persisted copy, the offline mutation queue and the service worker caches
+  await step("cache", () => clearClientData());
 
   await signOut({ callbackUrl: options.callbackUrl ?? "/login" });
 }

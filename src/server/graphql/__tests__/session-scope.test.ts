@@ -39,10 +39,10 @@ const SESSION_ONLY: Array<[string, string]> = [
   ["getCalendarToken", `mutation { getCalendarToken }`],
   ["regenerateCalendarToken", `mutation { regenerateCalendarToken }`],
   ["disconnectGoogleCalendar", `mutation { disconnectGoogleCalendar }`],
-  ["createCheckoutSession", `mutation { createCheckoutSession(plan: "monthly") }`],
+  ["startPremiumPayment", `mutation { startPremiumPayment(plan: "monthly") { id } }`],
   ["createCustomerPortalSession", `mutation { createCustomerPortalSession }`],
-  ["generateBankTransferQR", `mutation { generateBankTransferQR(plan: "monthly") }`],
-  ["verifyBankPayment", `mutation { verifyBankPayment { found } }`],
+  ["checkPayment", `mutation { checkPayment(id: "p1") { retryAfterSeconds } }`],
+  ["cancelPayment", `mutation { cancelPayment(id: "p1") }`],
   ["deleteAccount", `mutation { deleteAccount(email: "a@b.cz") }`],
 ];
 
@@ -119,8 +119,7 @@ describe("register rate limit", () => {
     const register = vi.fn().mockResolvedValue({ id: "new-user" });
     const services = {
       auth: { register },
-      list: { createDefaultList: vi.fn() },
-      user: { updateOnboardingCompleted: vi.fn() },
+      onboarding: { setUpNewUser: vi.fn() },
     };
     const source = `mutation {
       register(input: { name: "Jan", email: "jan@example.com", password: "password123" }) { id }

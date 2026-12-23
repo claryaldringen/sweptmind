@@ -56,3 +56,6 @@ apps/desktop/release/
 .idea/
 .superpowers/
 .worktrees/
+
+# Claude Code agent worktrees
+.claude/worktrees/

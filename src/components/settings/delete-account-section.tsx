@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { gql } from "@apollo/client";
-import { useApolloClient, useMutation } from "@apollo/client/react";
+import { useMutation } from "@apollo/client/react";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,7 +28,6 @@ const DELETE_ACCOUNT = gql`
 /** Deletes the account with all data; the user confirms by typing their email. */
 export function DeleteAccountSection({ email }: { email: string }) {
   const { t } = useTranslations();
-  const client = useApolloClient();
   const [open, setOpen] = useState(false);
   const [confirmation, setConfirmation] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -46,7 +45,7 @@ export function DeleteAccountSection({ email }: { email: string }) {
       return;
     }
     // Leaves nothing of the deleted account on the device (push, geofences, cached data)
-    await signOutAndCleanUp({ client });
+    await signOutAndCleanUp();
   };
 
   return (

@@ -4,7 +4,7 @@
 
 import { defaultCache } from "@serwist/turbopack/worker";
 import type { PrecacheEntry, SerwistGlobalConfig } from "serwist";
-import { Serwist } from "serwist";
+import { NetworkOnly, Serwist } from "serwist";
 import { handleNavigation, PAGES_CACHE, prewarmPages } from "../lib/sw/page-cache";
 
 declare global {
@@ -20,7 +20,16 @@ const serwist = new Serwist({
   skipWaiting: false,
   clientsClaim: true,
   navigationPreload: false,
-  runtimeCaching: defaultCache,
+  runtimeCaching: [
+    // Downloaded attachments and payment QR codes are private and must not sit in a cache
+    {
+      matcher: ({ url, sameOrigin }) =>
+        sameOrigin &&
+        (url.pathname.startsWith("/api/attachments/") || url.pathname.startsWith("/api/payments/")),
+      handler: new NetworkOnly(),
+    },
+    ...defaultCache,
+  ],
 });
 
 // Allow the client to trigger skipWaiting when user clicks "Update"

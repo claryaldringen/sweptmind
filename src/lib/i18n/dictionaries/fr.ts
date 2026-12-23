@@ -148,6 +148,8 @@ export const fr: Dictionary = {
     importError: "L'import a échoué. Vérifiez le format du fichier.",
     importEmpty: "Le fichier CSV ne contient aucune tâche.",
     importTaskCount: "{count} tâches",
+    importInvalidDates:
+      "La date de {count} tâches n’a pas pu être lue (par ex. « {example} ») – elles seront importées sans échéance.",
     importListCount: "{count} listes",
     importConfirm: "Importer",
     importing: "Import en cours...",

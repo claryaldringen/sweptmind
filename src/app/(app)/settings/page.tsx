@@ -621,6 +621,11 @@ export default function SettingsPage() {
     e.target.value = "";
   }
 
+  // Dates the importer could not read — those tasks come in without a due date
+  const invalidDates = (preview ?? []).flatMap((task) =>
+    task.invalidDueDate ? [task.invalidDueDate] : [],
+  );
+
   async function handleImport() {
     if (!preview || preview.length === 0) return;
 
@@ -804,6 +809,14 @@ export default function SettingsPage() {
 
           {preview && (
             <div className="space-y-3">
+              {invalidDates.length > 0 && (
+                <p className="text-sm text-amber-600 dark:text-amber-500">
+                  {t("settings.importInvalidDates", {
+                    count: String(invalidDates.length),
+                    example: invalidDates[0],
+                  })}
+                </p>
+              )}
               <div className="flex items-center gap-3 text-sm">
                 <span className="flex items-center gap-1">
                   <FileUp className="h-4 w-4" />

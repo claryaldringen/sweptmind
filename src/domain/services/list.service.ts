@@ -3,13 +3,36 @@ import type { CreateListInput, UpdateListInput, ReorderItem } from "../entities/
 import type { IListRepository } from "../repositories/list.repository";
 import type { IListGroupRepository } from "../repositories/list-group.repository";
 import type { ILocationRepository } from "../repositories/location.repository";
+import type { ITaskRepository } from "../repositories/task.repository";
 
 export class ListService {
   constructor(
     private readonly listRepo: IListRepository,
     private readonly groupRepo: IListGroupRepository,
     private readonly locationRepo: ILocationRepository,
+    private readonly taskRepo?: Pick<ITaskRepository, "findByList">,
+    /** Removes attachment files from disk; their rows go with the tasks by cascade. */
+    private readonly attachmentFiles?: {
+      deleteFilesForTasks(userId: string, taskIds: string[]): Promise<number>;
+    },
   ) {}
+
+  /** The tasks of a list are deleted with it by cascade — their files have to go first. */
+  private async deleteAttachmentFiles(listIds: string[], userId: string): Promise<void> {
+    if (!this.taskRepo || !this.attachmentFiles) return;
+    for (const listId of listIds) {
+      // The default list is never deleted, so its files must stay
+      const list = await this.listRepo.findById(listId, userId);
+      if (!list || list.isDefault) continue;
+      const tasks = await this.taskRepo.findByList(listId, userId);
+      if (tasks.length > 0) {
+        await this.attachmentFiles.deleteFilesForTasks(
+          userId,
+          tasks.map((task) => task.id),
+        );
+      }
+    }
+  }
 
   /** Ids sent by the client must point to the user's own rows. */
   private async assertOwnsGroup(groupId: string, userId: string): Promise<void> {
@@ -72,11 +95,13 @@ export class ListService {
   }
 
   async delete(id: string, userId: string): Promise<boolean> {
+    await this.deleteAttachmentFiles([id], userId);
     await this.listRepo.deleteNonDefault(id, userId);
     return true;
   }
 
   async deleteMany(ids: string[], userId: string): Promise<boolean> {
+    await this.deleteAttachmentFiles(ids, userId);
     await this.listRepo.deleteManyNonDefault(ids, userId);
     return true;
   }

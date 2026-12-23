@@ -136,6 +136,7 @@ export interface Dictionary {
     importError: string;
     importEmpty: string;
     importTaskCount: string;
+    importInvalidDates: string;
     importListCount: string;
     importConfirm: string;
     importing: string;

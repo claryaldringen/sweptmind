@@ -113,6 +113,14 @@ const taskSharingService = new TaskSharingService(
   notificationSender,
 );
 
+const subscriptionService = new SubscriptionService(subscriptionRepo);
+const attachmentService = new AttachmentService(
+  attachmentRepo,
+  taskRepo,
+  subscriptionService,
+  blobStorage,
+);
+
 const taskService = new TaskService(
   taskRepo,
   listRepo,
@@ -122,6 +130,7 @@ const taskService = new TaskService(
   tagRepo,
   userRepo,
   locationRepo,
+  attachmentService,
 );
 
 export const missedRecurrenceJob = new MissedRecurrenceJob(db, taskService);
@@ -149,7 +158,6 @@ export const repos = {
 
 export type Repos = typeof repos;
 
-const subscriptionService = new SubscriptionService(subscriptionRepo);
 const paymentService = new PaymentService(
   paymentRequestGateway,
   paymentRequestRepo,
@@ -160,7 +168,7 @@ const paymentService = new PaymentService(
 export const services = {
   task: taskService,
   googleCalendar: googleCalendarService,
-  list: new ListService(listRepo, groupRepo, locationRepo),
+  list: new ListService(listRepo, groupRepo, locationRepo, taskRepo, attachmentService),
   step: new StepService(stepRepo, taskRepo),
   listGroup: new ListGroupService(groupRepo, listRepo),
   tag: new TagService(tagRepo, taskRepo, locationRepo),
@@ -177,7 +185,7 @@ export const services = {
   user: new UserService(userRepo, listRepo),
   onboarding: new OnboardingService(listRepo, locationRepo, userRepo),
   subscription: subscriptionService,
-  attachment: new AttachmentService(attachmentRepo, taskRepo, subscriptionService, blobStorage),
+  attachment: attachmentService,
   payment: paymentService,
   ai: new AiService(
     aiAnalysisRepo,

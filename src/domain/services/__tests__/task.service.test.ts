@@ -375,6 +375,48 @@ describe("TaskService", () => {
       }
     });
 
+    it("měsíční opakování k 31. si zapamatuje den, aby kratší měsíc termín neposunul natrvalo", async () => {
+      vi.mocked(repo.findById).mockResolvedValue(
+        makeTask({ dueDate: "2027-01-31", dueDateEnd: null, recurrence: null }),
+      );
+      vi.mocked(repo.update).mockResolvedValue(makeTask());
+
+      await service.update("task-1", "user-1", { recurrence: "MONTHLY", dueDate: "2027-01-31" });
+
+      expect(repo.update).toHaveBeenCalledWith(
+        "task-1",
+        "user-1",
+        expect.objectContaining({ recurrence: "MONTHLY:1:31" }),
+      );
+    });
+
+    it("přesun termínu opakovaného úkolu na běžný den zapamatovaný den zruší", async () => {
+      vi.mocked(repo.findById).mockResolvedValue(
+        makeTask({ dueDate: "2027-01-31", dueDateEnd: null, recurrence: "MONTHLY:1:31" }),
+      );
+      vi.mocked(repo.update).mockResolvedValue(makeTask());
+
+      await service.update("task-1", "user-1", { dueDate: "2027-02-10" });
+
+      expect(repo.update).toHaveBeenCalledWith(
+        "task-1",
+        "user-1",
+        expect.objectContaining({ recurrence: "MONTHLY" }),
+      );
+    });
+
+    it("úprava, která nemění den ani opakování, na opakování nesahá", async () => {
+      vi.mocked(repo.findById).mockResolvedValue(
+        makeTask({ dueDate: "2027-02-28", dueDateEnd: null, recurrence: "MONTHLY:1:31" }),
+      );
+      vi.mocked(repo.update).mockResolvedValue(makeTask());
+
+      await service.update("task-1", "user-1", { title: "Jiný název" });
+
+      const updates = vi.mocked(repo.update).mock.calls[0][2];
+      expect(updates).not.toHaveProperty("recurrence");
+    });
+
     it("uloží reminderAt přímo jako string", async () => {
       vi.mocked(repo.update).mockResolvedValue(makeTask());
 
@@ -2019,6 +2061,37 @@ describe("TaskService", () => {
         ["D", "default-list", -1, false],
       ]);
       expect(values[1].completedAt).toBeInstanceOf(Date);
+    });
+  });
+
+  describe("soubory příloh", () => {
+    it("smaže soubory dřív než úkol – řádky příloh mizí s úkolem", async () => {
+      const order: string[] = [];
+      const files = {
+        deleteFilesForTasks: vi.fn(async () => {
+          order.push("files");
+          return 1;
+        }),
+      };
+      vi.mocked(repo.delete).mockImplementation(async () => {
+        order.push("task");
+      });
+      const withFiles = new TaskService(
+        repo,
+        makeListRepo(),
+        null,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        files,
+      );
+
+      await withFiles.delete("task-1", "user-1");
+
+      expect(files.deleteFilesForTasks).toHaveBeenCalledWith("user-1", ["task-1"]);
+      expect(order).toEqual(["files", "task"]);
     });
   });
 });

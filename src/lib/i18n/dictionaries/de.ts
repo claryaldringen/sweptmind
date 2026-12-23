@@ -146,6 +146,8 @@ export const de: Dictionary = {
     importError: "Import fehlgeschlagen. Bitte prüfe das Dateiformat.",
     importEmpty: "Die CSV-Datei enthält keine Aufgaben.",
     importTaskCount: "{count} Aufgaben",
+    importInvalidDates:
+      "Bei {count} Aufgaben konnte das Datum nicht gelesen werden (z. B. „{example}“) – sie werden ohne Termin importiert.",
     importListCount: "{count} Listen",
     importConfirm: "Importieren",
     importing: "Wird importiert...",

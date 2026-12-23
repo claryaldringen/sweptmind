@@ -19,7 +19,11 @@ vi.mock("@sweptmind/native-bridge", () => ({
 vi.mock("@/hooks/use-native-push", () => ({
   removeNativePushSubscription: mocks.removeNativePushSubscription,
 }));
-vi.mock("@/lib/apollo/client", () => ({ CACHE_KEY: "apollo-cache-persist" }));
+vi.mock("@/lib/apollo/clear-client-data", () => ({
+  clearClientData: async () => {
+    mocks.calls.push("clearClientData");
+  },
+}));
 vi.mock("@/lib/native-preferences", () => ({
   nativePreferences: { setPushToken: mocks.setPushToken },
 }));
@@ -34,7 +38,6 @@ describe("signOutAndCleanUp", () => {
   const removeItem = vi.fn((key: string) => {
     mocks.calls.push(`removeItem:${key}`);
   });
-  const client = { clearStore: vi.fn(record("clearStore")) };
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -57,14 +60,13 @@ describe("signOutAndCleanUp", () => {
   it("v nativní aplikaci zruší push i geofence a smaže cache, teprve pak odhlásí", async () => {
     mocks.platform = "android";
 
-    await signOutAndCleanUp({ client });
+    await signOutAndCleanUp();
 
     expect(mocks.calls).toEqual([
       "serverUnsubscribe",
       "unregister",
       "removeAllGeofences",
-      "clearStore",
-      "removeItem:apollo-cache-persist",
+      "clearClientData",
       "signOut",
     ]);
     expect(mocks.setPushToken).toHaveBeenCalledWith(null);
@@ -76,7 +78,7 @@ describe("signOutAndCleanUp", () => {
     mocks.removeNativePushSubscription.mockRejectedValue(new Error("offline"));
     mocks.removeAllGeofences.mockRejectedValue(new Error("plugin missing"));
 
-    await signOutAndCleanUp({ client });
+    await signOutAndCleanUp();
 
     expect(mocks.unregister).toHaveBeenCalled();
     expect(mocks.setPushToken).toHaveBeenCalledWith(null);
@@ -88,7 +90,7 @@ describe("signOutAndCleanUp", () => {
     mocks.platform = "android";
     mocks.removeNativePushSubscription.mockReturnValue(new Promise(() => {}));
 
-    const done = signOutAndCleanUp({ client });
+    const done = signOutAndCleanUp();
     await vi.advanceTimersByTimeAsync(5000);
     await done;
 
@@ -114,7 +116,7 @@ describe("signOutAndCleanUp", () => {
       },
     });
 
-    await signOutAndCleanUp({ client, callbackUrl: "/bye" });
+    await signOutAndCleanUp({ callbackUrl: "/bye" });
 
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/push/unsubscribe",
@@ -126,8 +128,7 @@ describe("signOutAndCleanUp", () => {
     expect(mocks.calls).toEqual([
       "fetch",
       "subscription.unsubscribe",
-      "clearStore",
-      "removeItem:apollo-cache-persist",
+      "clearClientData",
       "signOut",
     ]);
     expect(mocks.removeAllGeofences).not.toHaveBeenCalled();
@@ -135,11 +136,11 @@ describe("signOutAndCleanUp", () => {
     expect(mocks.signOut).toHaveBeenCalledWith({ callbackUrl: "/bye" });
   });
 
-  it("bez service workeru a bez Apollo klienta jen smaže uloženou cache a odhlásí", async () => {
+  it("bez service workeru jen smaže uložená data a odhlásí", async () => {
     vi.stubGlobal("navigator", {});
 
     await signOutAndCleanUp({});
 
-    expect(mocks.calls).toEqual(["removeItem:apollo-cache-persist", "signOut"]);
+    expect(mocks.calls).toEqual(["clearClientData", "signOut"]);
   });
 });

@@ -141,6 +141,8 @@ export const en: Dictionary = {
     importError: "Import failed. Please check the file format.",
     importEmpty: "CSV file contains no tasks.",
     importTaskCount: "{count} tasks",
+    importInvalidDates:
+      'The date of {count} tasks could not be read (e.g. "{example}") – they will be imported without a due date.',
     importListCount: "{count} lists",
     importConfirm: "Import",
     importing: "Importing...",
