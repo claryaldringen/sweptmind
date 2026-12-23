@@ -32,6 +32,8 @@ import { useTaskDnd } from "@/components/providers/task-dnd-provider";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
 import { useTaskCountMode } from "@/hooks/use-task-count-mode";
 import { useDeviceContext } from "@/hooks/use-device-context";
+import { useToday } from "@/hooks/use-today";
+import { useTaskNearby } from "@/hooks/use-task-nearby";
 import { useTranslations } from "@/lib/i18n";
 import { isFutureTask } from "@/domain/services/task-visibility";
 import {
@@ -657,6 +659,9 @@ export function Sidebar() {
   });
   const [localOrder, setLocalOrder] = useState<ListItemWithCounts[] | null>(null);
   const { isNearby: checkNearby, isTracking, nearbyLocationIds } = useNearby();
+  const isTaskNearby = useTaskNearby();
+  // Re-renders at local midnight, so "future" tasks move over without a reload
+  const today = useToday();
   const [smartOrder, setSmartOrder] = useState(getStoredSmartOrder);
   const [searchQuery, setSearchQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -708,7 +713,7 @@ export function Sidebar() {
     );
     return allTasks.filter((task) => {
       if (task.isCompleted) return false;
-      if (isFutureTask(task)) return false;
+      if (isFutureTask(task, today)) return false;
       if (deviceContext && task.deviceContext === deviceContext) return true;
       if (
         nearbyLocationIds.length > 0 &&
@@ -720,19 +725,15 @@ export function Sidebar() {
       if (task.tags?.some((t) => contextTagIds.has(t.id))) return true;
       return false;
     }).length;
-  }, [allTasks, allLists, allTags, deviceContext, nearbyLocationIds]);
+  }, [allTasks, allLists, allTags, deviceContext, nearbyLocationIds, today]);
 
   // Compute nearby count from allTasks (visible only)
   const nearbyCount = useMemo(() => {
     if (!isTracking) return 0;
     return allTasks.filter(
-      (task) =>
-        !task.isCompleted &&
-        !isFutureTask(task) &&
-        task.location &&
-        checkNearby(task.location.latitude, task.location.longitude, task.location.radius),
+      (task) => !task.isCompleted && !isFutureTask(task, today) && isTaskNearby(task),
     ).length;
-  }, [allTasks, isTracking, checkNearby]);
+  }, [allTasks, isTracking, isTaskNearby, today]);
 
   // Compute which lists contain visible tasks bound to a nearby location
   const listsWithNearbyTasks = useMemo(() => {
@@ -741,7 +742,7 @@ export function Sidebar() {
     for (const task of allTasks) {
       if (
         !task.isCompleted &&
-        !isFutureTask(task) &&
+        !isFutureTask(task, today) &&
         task.locationId &&
         nearbyLocationIds.includes(task.locationId)
       ) {
@@ -749,7 +750,7 @@ export function Sidebar() {
       }
     }
     return ids;
-  }, [allTasks, nearbyLocationIds]);
+  }, [allTasks, nearbyLocationIds, today]);
 
   // Compute tag task counts from allTasks
   const tagTaskCounts = useMemo(() => {

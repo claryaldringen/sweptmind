@@ -1,5 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from "react";
 import { compareFutureTasks, isFutureTask } from "@/domain/services/task-visibility";
+import { useToday } from "@/hooks/use-today";
 
 interface VisibilityTask {
   id: string;
@@ -25,18 +26,20 @@ interface DepartureAnimationResult<T extends VisibilityTask> {
 export function useDepartureAnimation<T extends VisibilityTask>(
   tasks: T[],
 ): DepartureAnimationResult<T> {
+  // The local date; re-renders at midnight so tasks due today leave "Future" on time
+  const today = useToday();
   const { activeTasks, futureTasks, completedTasks } = useMemo(() => {
     const active: T[] = [];
     const future: T[] = [];
     const completed: T[] = [];
     for (const t of tasks) {
       if (t.isCompleted) completed.push(t);
-      else if (isFutureTask(t)) future.push(t);
+      else if (isFutureTask(t, today)) future.push(t);
       else active.push(t);
     }
     future.sort(compareFutureTasks);
     return { activeTasks: active, futureTasks: future, completedTasks: completed };
-  }, [tasks]);
+  }, [tasks, today]);
 
   const taskMap = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
 
@@ -55,7 +58,7 @@ export function useDepartureAnimation<T extends VisibilityTask>(
     for (const id of prevActiveIds) {
       if (!currentActiveSet.has(id) && !departingIds.has(id)) {
         const task = taskMap.get(id);
-        if (task && isFutureTask(task)) departures.push(id);
+        if (task && isFutureTask(task, today)) departures.push(id);
       }
     }
     setPrevActiveIds(currentActiveSet);
@@ -79,8 +82,10 @@ export function useDepartureAnimation<T extends VisibilityTask>(
 
   const activeWithDeparting = useMemo(() => {
     if (departingIds.size === 0) return activeTasks;
-    return tasks.filter((t) => (!t.isCompleted && !isFutureTask(t)) || departingIds.has(t.id));
-  }, [tasks, activeTasks, departingIds]);
+    return tasks.filter(
+      (t) => (!t.isCompleted && !isFutureTask(t, today)) || departingIds.has(t.id),
+    );
+  }, [tasks, activeTasks, departingIds, today]);
 
   const listRef = useRef<HTMLDivElement>(null);
   const futureSectionRef = useRef<HTMLDivElement>(null);

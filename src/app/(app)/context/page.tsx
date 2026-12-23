@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { useTranslations } from "@/lib/i18n";
 import { useAppData } from "@/components/providers/app-data-provider";
 import { useToday } from "@/hooks/use-today";
+import { useTaskNearby } from "@/hooks/use-task-nearby";
 
 export default function ContextPage() {
   const { t } = useTranslations();
@@ -20,6 +21,7 @@ export default function ContextPage() {
   const { isNearby } = useNearby();
   const { allTasks, lists, tags, loading } = useAppData();
   const todayStr = useToday();
+  const isTaskNearby = useTaskNearby();
 
   const tasks = useMemo(() => {
     // Helper: is this list nearby (using its own locationRadius)?
@@ -55,17 +57,10 @@ export default function ContextPage() {
 
     const filtered = allTasks.filter((task) => {
       if (task.isCompleted) return false;
-      if (isFutureTask(task)) return false;
+      if (isFutureTask(task, todayStr)) return false;
       if (deviceContext && task.deviceContext === deviceContext) return true;
-      if (
-        task.location &&
-        isNearby(
-          task.location.latitude,
-          task.location.longitude,
-          task.locationRadius ?? task.location.radius,
-        )
-      )
-        return true;
+      // Own, list's or tag's location — each with its own radius, as the geofences do
+      if (isTaskNearby(task)) return true;
       if (contextListIds.has(task.listId)) return true;
       if (task.tags?.some((t) => contextTagIds.has(t.id))) return true;
       return false;
@@ -73,15 +68,8 @@ export default function ContextPage() {
 
     // Helper: does task match nearby location (directly, via list, or via tag)?
     function hasLocation(task: (typeof filtered)[0]): boolean {
-      if (
-        task.location &&
-        isNearby(
-          task.location.latitude,
-          task.location.longitude,
-          task.locationRadius ?? task.location.radius,
-        )
-      )
-        return true;
+      // Own, list's or tag's location — each with its own radius, as the geofences do
+      if (isTaskNearby(task)) return true;
       if (contextListIds.has(task.listId) && lists.find((l) => l.id === task.listId)?.locationId)
         return true;
       if (
@@ -125,7 +113,7 @@ export default function ContextPage() {
     }
 
     return filtered.sort((a, b) => sortPriority(a) - sortPriority(b));
-  }, [allTasks, lists, tags, deviceContext, isNearby, todayStr]);
+  }, [allTasks, lists, tags, deviceContext, isNearby, isTaskNearby, todayStr]);
 
   return (
     <ResizableTaskLayout>

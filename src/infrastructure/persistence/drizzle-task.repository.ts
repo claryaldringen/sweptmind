@@ -1,4 +1,5 @@
-import { eq, and, or, isNotNull, asc, desc, inArray, count, ilike, sql } from "drizzle-orm";
+import { eq, and, or, not, isNotNull, asc, desc, inArray, count, ilike, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "@/server/db";
 import * as schema from "@/server/db/schema";
 import type { Task } from "@/domain/entities/task";
@@ -98,11 +99,8 @@ export class DrizzleTaskRepository implements ITaskRepository {
   }
 
   async countVisibleByList(listId: string, today: string): Promise<number> {
-    const tasks = await this.db.query.tasks.findMany({
-      where: and(eq(schema.tasks.listId, listId), eq(schema.tasks.isCompleted, false)),
-      columns: { dueDate: true, reminderAt: true },
-    });
-    return tasks.filter((t) => !isFutureTask({ ...t, isCompleted: false }, today)).length;
+    const counts = await this.countVisibleByListIds([listId], today);
+    return counts.get(listId) ?? 0;
   }
 
   async countActiveByListIds(listIds: string[]): Promise<Map<string, number>> {
@@ -118,15 +116,53 @@ export class DrizzleTaskRepository implements ITaskRepository {
     return map;
   }
 
+  /**
+   * Active tasks that are not "future" on `today` (the user's local date) — the same
+   * [isFutureTask] the client uses, so both counts agree. Tasks with no date, reminder,
+   * recurrence or blocker are always visible and are counted in SQL; only the rest is
+   * loaded (with the blocker's state) and decided by the domain rule.
+   */
   async countVisibleByListIds(listIds: string[], today: string): Promise<Map<string, number>> {
     if (listIds.length === 0) return new Map();
-    const tasks = await this.db.query.tasks.findMany({
-      where: and(inArray(schema.tasks.listId, listIds), eq(schema.tasks.isCompleted, false)),
-      columns: { listId: true, dueDate: true, reminderAt: true },
-    });
+    const active = and(inArray(schema.tasks.listId, listIds), eq(schema.tasks.isCompleted, false));
+    const conditional = or(
+      isNotNull(schema.tasks.dueDate),
+      isNotNull(schema.tasks.reminderAt),
+      isNotNull(schema.tasks.recurrence),
+      isNotNull(schema.tasks.blockedByTaskId),
+    );
+    const blocker = alias(schema.tasks, "blocker");
+
+    const [alwaysVisible, candidates] = await Promise.all([
+      this.db
+        .select({ listId: schema.tasks.listId, count: count() })
+        .from(schema.tasks)
+        .where(and(active, not(conditional!)))
+        .groupBy(schema.tasks.listId),
+      this.db
+        .select({
+          listId: schema.tasks.listId,
+          dueDate: schema.tasks.dueDate,
+          reminderAt: schema.tasks.reminderAt,
+          recurrence: schema.tasks.recurrence,
+          blockedByTaskId: schema.tasks.blockedByTaskId,
+          blockedByTaskIsCompleted: blocker.isCompleted,
+        })
+        .from(schema.tasks)
+        .leftJoin(
+          blocker,
+          and(
+            eq(blocker.id, schema.tasks.blockedByTaskId),
+            eq(blocker.userId, schema.tasks.userId),
+          ),
+        )
+        .where(and(active, conditional)),
+    ]);
+
     const map = new Map<string, number>();
     for (const id of listIds) map.set(id, 0);
-    for (const t of tasks) {
+    for (const row of alwaysVisible) map.set(row.listId, row.count);
+    for (const t of candidates) {
       if (!isFutureTask({ ...t, isCompleted: false }, today)) {
         map.set(t.listId, (map.get(t.listId) ?? 0) + 1);
       }

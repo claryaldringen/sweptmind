@@ -9,26 +9,19 @@ import { useNearby } from "@/components/providers/nearby-provider";
 import { Button } from "@/components/ui/button";
 import { useTranslations } from "@/lib/i18n";
 import { useAppData } from "@/components/providers/app-data-provider";
+import { useTaskNearby } from "@/hooks/use-task-nearby";
 
 export default function NearbyPage() {
   const { t } = useTranslations();
   const { open: openSidebar, isDesktop } = useSidebarContext();
-  const { isNearby, isTracking, isApproximate, error, startTracking } = useNearby();
+  const { isTracking, isApproximate, error, startTracking } = useNearby();
+  const isTaskNearby = useTaskNearby();
   const { allTasks, loading } = useAppData();
 
   const nearbyTasks = useMemo(() => {
     if (!isTracking) return [];
-    return allTasks.filter(
-      (task) =>
-        !task.isCompleted &&
-        task.location &&
-        isNearby(
-          task.location.latitude,
-          task.location.longitude,
-          task.locationRadius ?? task.location.radius,
-        ),
-    );
-  }, [allTasks, isTracking, isNearby]);
+    return allTasks.filter((task) => !task.isCompleted && isTaskNearby(task));
+  }, [allTasks, isTracking, isTaskNearby]);
 
   const showPermissionDenied = error && !isTracking;
 

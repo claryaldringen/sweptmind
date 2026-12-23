@@ -2,7 +2,7 @@ import { and, eq, isNotNull, lt } from "drizzle-orm";
 import type { Database } from "@/server/db";
 import * as schema from "@/server/db/schema";
 import type { TaskService } from "@/domain/services/task.service";
-import { resolveTimeZone, toLocalDateTime } from "@/domain/services/task-notifications";
+import { localToday } from "@/domain/services/task-notifications";
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -42,7 +42,7 @@ export class MissedRecurrenceJob {
 
     let moved = 0;
     for (const task of candidates) {
-      const today = toLocalDateTime(now, resolveTimeZone(task.timezone)).date;
+      const today = localToday(task.timezone, now);
       if (!task.dueDate || task.dueDate.slice(0, 10) >= today) continue;
       try {
         if (await this.taskService.skipMissedOccurrence(task.id, task.userId, today)) moved++;
