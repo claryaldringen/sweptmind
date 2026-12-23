@@ -8,14 +8,15 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  # Runs yarn install and electron-builder with a read-only token
+  build:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: ".nvmrc"
       - run: corepack enable && yarn install --immutable
@@ -32,18 +33,30 @@ jobs:
         working-directory: apps/desktop
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sweptmind-macos
+          path: apps/desktop/release/SweptMind.dmg
+          if-no-files-found: error
+          retention-days: 14
+
+  # The only job with a write token; it runs nothing from the repository
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: sweptmind-macos
       - name: Publish the release
-        if: startsWith(github.ref, 'refs/tags/')
         run: |
-          gh release create "$GITHUB_REF_NAME" apps/desktop/release/SweptMind.dmg \
+          gh release create "$GITHUB_REF_NAME" SweptMind.dmg \
+            --repo "$GITHUB_REPOSITORY" \
             --title "SweptMind pro Mac ${GITHUB_REF_NAME#desktop-v}" \
             --notes "Aplikace pro macOS (Apple Silicon i Intel). Není notarizovaná – při prvním spuštění ji povol v Nastavení systému → Soukromí a zabezpečení → Přesto otevřít." \
             --latest
         env:
           GH_TOKEN: ${{ github.token }}
-      - uses: actions/upload-artifact@v4
-        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-        with:
-          name: sweptmind-macos
-          path: apps/desktop/release/SweptMind.dmg
-          retention-days: 14
