@@ -9,7 +9,7 @@ import { SortableTaskItem } from "./sortable-task-item";
 import { TaskItem } from "./task-item";
 import { useTranslations } from "@/lib/i18n";
 import { useTaskDnd } from "@/components/providers/task-dnd-provider";
-import { TaskSelectionProvider } from "@/components/providers/task-selection-provider";
+import { TaskListScope } from "./task-list-scope";
 import { useDepartureAnimation } from "@/hooks/use-departure-animation";
 import { useTaskAnalysis } from "@/hooks/use-task-analysis";
 import { useIsPremium } from "@/hooks/use-is-premium";
@@ -28,7 +28,21 @@ interface SortableTaskListProps {
   showCompleted?: boolean;
 }
 
-export function SortableTaskList({
+/**
+ * Selection and the shared row machinery wrap the rows from outside, so that the rows
+ * component below can read them — and so that a change in either does not re-render it.
+ */
+export function SortableTaskList(props: SortableTaskListProps) {
+  const { tasks } = props;
+  const taskIds = useMemo(() => tasks.map((t) => t.id), [tasks]);
+  return (
+    <TaskListScope taskIds={taskIds}>
+      <SortableTaskListRows {...props} />
+    </TaskListScope>
+  );
+}
+
+function SortableTaskListRows({
   tasks,
   showListName = false,
   showCompleted = true,
@@ -36,7 +50,8 @@ export function SortableTaskList({
   const { t } = useTranslations();
   const { isPremium, aiEnabled } = useIsPremium();
   const { allTasks, conflictingTaskIds } = useAppData();
-  const analyzingIds = useTaskAnalysis(tasks, isPremium && aiEnabled, allTasks);
+  // One task at a time is analysed; each row gets a boolean, so only that row re-renders
+  const analyzingId = useTaskAnalysis(tasks, isPremium && aiEnabled, allTasks);
   const { registerTaskReorder } = useTaskDnd();
   const {
     activeTasks,
@@ -68,8 +83,6 @@ export function SortableTaskList({
   );
   const items = orderedIds.map((id) => activeTaskMap.get(id)).filter((t): t is Task => t != null);
   const sortableIds = orderedIds.filter((id) => !departingIds.has(id));
-
-  const taskIds = useMemo(() => tasks.map((t) => t.id), [tasks]);
 
   const [reorderTasks] = useMutation(REORDER_TASKS);
 
@@ -103,97 +116,95 @@ export function SortableTaskList({
   }, [registerTaskReorder, handleTaskReorder]);
 
   return (
-    <TaskSelectionProvider taskIds={taskIds}>
-      <div ref={listRef} data-task-scroll-container className="flex-1 overflow-auto">
-        <SortableContext items={sortableIds} strategy={verticalListSortingStrategy}>
-          <ul className="space-y-0.5">
-            {items.map((task) =>
-              departingIds.has(task.id) ? (
-                <li key={task.id} data-departing={task.id} className="animate-fly-to-future">
-                  <TaskItem
-                    task={task}
-                    showListName={showListName}
-                    analyzingTaskIds={analyzingIds}
-                  />
-                </li>
-              ) : (
+    <div ref={listRef} data-task-scroll-container className="flex-1 overflow-auto">
+      <SortableContext items={sortableIds} strategy={verticalListSortingStrategy}>
+        <ul className="space-y-0.5">
+          {items.map((task) =>
+            departingIds.has(task.id) ? (
+              <li key={task.id} data-departing={task.id} className="animate-fly-to-future">
+                <TaskItem
+                  task={task}
+                  showListName={showListName}
+                  isAnalyzing={analyzingId === task.id}
+                />
+              </li>
+            ) : (
+              <li key={task.id}>
+                <SortableTaskItem
+                  key={task.id}
+                  task={task}
+                  showListName={showListName}
+                  isAnalyzing={analyzingId === task.id}
+                />
+              </li>
+            ),
+          )}
+        </ul>
+      </SortableContext>
+
+      {futureTasks.length > 0 && (
+        <div ref={futureSectionRef} className="mt-4">
+          {(() => {
+            const futureHasConflict = futureTasks.some((task) => conflictingTaskIds.has(task.id));
+            return (
+              <button
+                onClick={() => setFutureOpen(!futureOpen)}
+                className={`flex w-full items-center gap-1 px-4 py-2 text-xs font-medium ${futureHasConflict ? "text-red-500" : "text-muted-foreground"}`}
+              >
+                {futureOpen ? (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5" />
+                )}
+                {t("tasks.future", { count: futureTasks.length })}
+                {futureHasConflict && <AlertTriangle className="h-3.5 w-3.5" />}
+              </button>
+            );
+          })()}
+          {futureOpen && (
+            <ul className="space-y-0.5">
+              {futureTasks.map((task) => (
                 <li key={task.id}>
                   <SortableTaskItem
-                    key={task.id}
                     task={task}
                     showListName={showListName}
-                    analyzingTaskIds={analyzingIds}
+                    isAnalyzing={analyzingId === task.id}
                   />
                 </li>
-              ),
-            )}
-          </ul>
-        </SortableContext>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
-        {futureTasks.length > 0 && (
-          <div ref={futureSectionRef} className="mt-4">
-            {(() => {
-              const futureHasConflict = futureTasks.some((task) => conflictingTaskIds.has(task.id));
-              return (
-                <button
-                  onClick={() => setFutureOpen(!futureOpen)}
-                  className={`flex w-full items-center gap-1 px-4 py-2 text-xs font-medium ${futureHasConflict ? "text-red-500" : "text-muted-foreground"}`}
-                >
-                  {futureOpen ? (
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  ) : (
-                    <ChevronRight className="h-3.5 w-3.5" />
-                  )}
-                  {t("tasks.future", { count: futureTasks.length })}
-                  {futureHasConflict && <AlertTriangle className="h-3.5 w-3.5" />}
-                </button>
-              );
-            })()}
-            {futureOpen && (
-              <ul className="space-y-0.5">
-                {futureTasks.map((task) => (
-                  <li key={task.id}>
-                    <SortableTaskItem
-                      task={task}
-                      showListName={showListName}
-                      analyzingTaskIds={analyzingIds}
-                    />
-                  </li>
-                ))}
-              </ul>
+      {showCompleted && completedTasks.length > 0 && (
+        <div className="mt-4">
+          <button
+            onClick={() => setCompletedOpen(!completedOpen)}
+            className="text-muted-foreground flex w-full items-center gap-1 px-4 py-2 text-xs font-medium"
+          >
+            {completedOpen ? (
+              <ChevronDown className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5" />
             )}
-          </div>
-        )}
-
-        {showCompleted && completedTasks.length > 0 && (
-          <div className="mt-4">
-            <button
-              onClick={() => setCompletedOpen(!completedOpen)}
-              className="text-muted-foreground flex w-full items-center gap-1 px-4 py-2 text-xs font-medium"
-            >
-              {completedOpen ? (
-                <ChevronDown className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronRight className="h-3.5 w-3.5" />
-              )}
-              {t("tasks.completed", { count: completedTasks.length })}
-            </button>
-            {completedOpen && (
-              <ul className="space-y-0.5">
-                {completedTasks.map((task) => (
-                  <li key={task.id}>
-                    <SortableTaskItem
-                      task={task}
-                      showListName={showListName}
-                      analyzingTaskIds={analyzingIds}
-                    />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
-      </div>
-    </TaskSelectionProvider>
+            {t("tasks.completed", { count: completedTasks.length })}
+          </button>
+          {completedOpen && (
+            <ul className="space-y-0.5">
+              {completedTasks.map((task) => (
+                <li key={task.id}>
+                  <SortableTaskItem
+                    task={task}
+                    showListName={showListName}
+                    isAnalyzing={analyzingId === task.id}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

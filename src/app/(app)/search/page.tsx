@@ -6,10 +6,10 @@ import { ArrowLeft, Search } from "lucide-react";
 import { useSidebarContext } from "@/components/layout/app-shell";
 import { Button } from "@/components/ui/button";
 import { DraggableTaskItem } from "@/components/tasks/draggable-task-item";
+import { TaskListScope } from "@/components/tasks/task-list-scope";
 import { ResizableTaskLayout } from "@/components/layout/resizable-task-layout";
 import { useTranslations } from "@/lib/i18n";
 import { useAppData } from "@/components/providers/app-data-provider";
-import { TaskSelectionProvider } from "@/components/providers/task-selection-provider";
 
 export default function SearchPage() {
   const { t } = useTranslations();
@@ -61,7 +61,7 @@ export default function SearchPage() {
             </p>
           </div>
         ) : (
-          <TaskSelectionProvider taskIds={taskIds}>
+          <TaskListScope taskIds={taskIds}>
             <div className="flex-1 overflow-auto">
               <div className="space-y-0.5">
                 {results.map((task) => (
@@ -69,7 +69,7 @@ export default function SearchPage() {
                 ))}
               </div>
             </div>
-          </TaskSelectionProvider>
+          </TaskListScope>
         )}
       </div>
     </ResizableTaskLayout>
