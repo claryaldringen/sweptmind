@@ -23,8 +23,7 @@ builder.mutationField("register", (t) =>
       } catch {
         throw new GraphQLError("Registration failed");
       }
-      await ctx.services.list.createDefaultList(user.id);
-      await ctx.services.user.updateOnboardingCompleted(user.id, false);
+      await ctx.services.onboarding.setUpNewUser(user.id);
       return user;
     },
   }),

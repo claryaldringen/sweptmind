@@ -21,6 +21,19 @@ export class OnboardingService {
     private readonly userRepo: IUserRepository,
   ) {}
 
+  /**
+   * Everything a fresh account needs: the default list and a pending onboarding. Used by
+   * every way an account is created (registration form, OAuth sign-up). Safe to repeat –
+   * an existing default list is kept.
+   */
+  async setUpNewUser(userId: string): Promise<void> {
+    const existing = await this.listRepo.findDefault(userId);
+    if (!existing) {
+      await this.listRepo.create({ userId, name: "Tasks", isDefault: true, sortOrder: 0 });
+    }
+    await this.userRepo.updateOnboardingCompleted(userId, false);
+  }
+
   async complete(userId: string, lists: OnboardingListInput[]): Promise<void> {
     for (const listInput of lists) {
       let locationId: string | null = null;

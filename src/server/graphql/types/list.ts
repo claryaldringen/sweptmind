@@ -1,6 +1,11 @@
 import { builder } from "../builder";
 import { ListRef, TaskRef, LocationRef } from "./refs";
-import { createListSchema, updateListSchema } from "@/lib/graphql-validators";
+import {
+  createListSchema,
+  updateListSchema,
+  idListSchema,
+  reorderItemsSchema,
+} from "@/lib/graphql-validators";
 
 export const ListType = ListRef.implement({
   fields: (t) => ({
@@ -129,7 +134,8 @@ builder.mutationField("reorderLists", (t) =>
     type: "Boolean",
     authScopes: { authenticated: true },
     args: { input: t.arg({ type: [ReorderListInput], required: true }) },
-    resolve: async (_root, args, ctx) => ctx.services.list.reorder(ctx.userId!, args.input),
+    resolve: async (_root, args, ctx) =>
+      ctx.services.list.reorder(ctx.userId!, reorderItemsSchema.parse(args.input)),
   }),
 );
 
@@ -138,6 +144,7 @@ builder.mutationField("deleteLists", (t) =>
     type: "Boolean",
     authScopes: { authenticated: true },
     args: { ids: t.arg.stringList({ required: true }) },
-    resolve: async (_root, args, ctx) => ctx.services.list.deleteMany(args.ids, ctx.userId!),
+    resolve: async (_root, args, ctx) =>
+      ctx.services.list.deleteMany(idListSchema.parse(args.ids), ctx.userId!),
   }),
 );

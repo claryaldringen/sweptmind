@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { CheckCircle2 } from "lucide-react";
 import { auth } from "@/lib/auth";
-import { repos, services } from "@/infrastructure/container";
+import { services } from "@/infrastructure/container";
 import { dictionaries } from "@/lib/i18n/dictionaries";
+import { interpolate } from "@/lib/i18n/interpolate";
 import { getRequestLocale } from "@/lib/i18n/server";
 import { Button } from "@/components/ui/button";
 import { AcceptButton } from "./accept-button";
@@ -17,11 +18,12 @@ export default async function InvitePage({ params }: InvitePageProps) {
   const dict = dictionaries[await getRequestLocale()];
   const t = dict.sharing;
 
-  // Look up invite
-  const invite = await repos.connectionInvite.findByToken(token);
+  const session = await auth();
+  const userId = session?.user?.id ?? null;
+  const preview = await services.connection.getInvitePreview(token, userId);
 
   // Invalid or expired invite
-  if (!invite || invite.status !== "pending" || invite.expiresAt < new Date()) {
+  if (preview.status === "invalid") {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center px-4 py-12">
         <Link href="/" className="mb-8 flex items-center gap-2.5">
@@ -45,29 +47,16 @@ export default async function InvitePage({ params }: InvitePageProps) {
     );
   }
 
-  // Load inviter info
-  const inviter = await services.user.getById(invite.fromUserId);
-  const inviterName = inviter?.name ?? inviter?.email ?? "Someone";
+  const errorMessage =
+    preview.viewer === "own"
+      ? t.inviteInvalid
+      : preview.viewer === "connected"
+        ? t.alreadyConnected
+        : null;
 
-  // Check auth
-  const session = await auth();
-  const userId = session?.user?.id ?? null;
-
-  // Check for error states if authenticated
-  let errorMessage: string | null = null;
-  if (userId) {
-    if (userId === invite.fromUserId) {
-      errorMessage = dict.sharing.inviteInvalid;
-    } else {
-      // Check if already connected
-      const existing = await repos.userConnection.findBetween(invite.fromUserId, userId);
-      if (existing) {
-        errorMessage = t.alreadyConnected;
-      }
-    }
-  }
-
-  const inviteTitle = t.inviteTitle.replace("{name}", inviterName);
+  const inviteTitle = interpolate(t.inviteTitle, {
+    name: preview.inviterName ?? t.inviteSomeone,
+  });
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center px-4 py-12">
@@ -79,9 +68,9 @@ export default async function InvitePage({ params }: InvitePageProps) {
       <div className="w-full max-w-[400px]">
         <h1 className="mb-2 text-center text-[28px] font-bold">{inviteTitle}</h1>
 
-        {!userId ? (
+        {preview.viewer === "anonymous" ? (
           <>
-            <p className="text-muted-foreground mb-8 text-center text-sm">in SweptMind</p>
+            <p className="text-muted-foreground mb-8 text-center text-sm">{t.inviteSubtitle}</p>
             <div className="space-y-3">
               <Button asChild className="h-11 w-full text-base font-semibold">
                 <Link href={`/login?callbackUrl=/invite/${token}`}>{t.inviteLogin}</Link>
@@ -107,9 +96,7 @@ export default async function InvitePage({ params }: InvitePageProps) {
           </>
         ) : (
           <>
-            <p className="text-muted-foreground mb-8 text-center text-sm">
-              {dict.sharing.sharedTasks}
-            </p>
+            <p className="text-muted-foreground mb-8 text-center text-sm">{t.sharedTasks}</p>
             <AcceptButton token={token} label={t.inviteAccept} loadingLabel={dict.common.loading} />
           </>
         )}

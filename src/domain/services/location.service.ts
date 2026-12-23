@@ -1,6 +1,9 @@
 import type { Location, CreateLocationInput, UpdateLocationInput } from "../entities/location";
 import type { ILocationRepository } from "../repositories/location.repository";
 
+/** Coordinates closer than this (~10 m) are the same place. */
+const SAME_PLACE_TOLERANCE_DEG = 0.0001;
+
 export class LocationService {
   constructor(private readonly locationRepo: ILocationRepository) {}
 
@@ -13,8 +16,16 @@ export class LocationService {
   }
 
   async create(userId: string, input: CreateLocationInput): Promise<Location> {
-    // Return existing location if one with the same name already exists for this user
-    const existing = await this.locationRepo.findByName(input.name, userId);
+    // Picking the same place twice reuses it. Same name at different coordinates (e.g. two
+    // places saved as "My location") is a different place and gets its own row – reusing the
+    // old one would silently attach the old coordinates.
+    const locations = await this.locationRepo.findByUser(userId);
+    const existing = locations.find(
+      (location) =>
+        location.name === input.name &&
+        Math.abs(location.latitude - input.latitude) <= SAME_PLACE_TOLERANCE_DEG &&
+        Math.abs(location.longitude - input.longitude) <= SAME_PLACE_TOLERANCE_DEG,
+    );
     if (existing) return existing;
 
     return this.locationRepo.create({

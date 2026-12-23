@@ -27,6 +27,27 @@ export interface DataLoaders {
 }
 
 export function createDataLoaders(repos: Repos, userId: string): DataLoaders {
+  // Defence in depth: everything hanging off a task (steps, tags, attachments, …) is loaded
+  // only for tasks the caller owns. A task of another user that reaches a resolver by mistake
+  // resolves to nothing instead of leaking its owner's data.
+  const taskOwnedByUser = new DataLoader<string, boolean>(async (taskIds) => {
+    const owned = await repos.taskOwnership.findOwnedIds([...taskIds], userId);
+    return taskIds.map((id) => owned.has(id));
+  });
+
+  /** Runs `load` for the caller's own tasks only; the rest get `empty`. */
+  function ownedTasksLoader<V>(
+    load: (taskIds: string[]) => Promise<Map<string, V>>,
+    empty: () => V,
+  ): DataLoader<string, V> {
+    return new DataLoader(async (taskIds) => {
+      const owned = await Promise.all(taskIds.map((id) => taskOwnedByUser.load(id)));
+      const ownedIds = taskIds.filter((_, index) => owned[index]);
+      const map = ownedIds.length > 0 ? await load(ownedIds) : new Map<string, V>();
+      return taskIds.map((id, index) => (owned[index] ? (map.get(id) ?? empty()) : empty()));
+    });
+  }
+
   return {
     listById: new DataLoader(async (ids) => {
       const lists = await repos.list.findByIds([...ids], userId);
@@ -40,15 +61,15 @@ export function createDataLoaders(repos: Repos, userId: string): DataLoaders {
       return ids.map((id) => map.get(id));
     }),
 
-    stepsByTaskId: new DataLoader(async (taskIds) => {
-      const map = await repos.step.findByTaskIds([...taskIds]);
-      return taskIds.map((id) => map.get(id) ?? []);
-    }),
+    stepsByTaskId: ownedTasksLoader<Step[]>(
+      (taskIds) => repos.step.findByTaskIds(taskIds),
+      () => [],
+    ),
 
-    tagsByTaskId: new DataLoader(async (taskIds) => {
-      const map = await repos.tag.findByTaskIds([...taskIds]);
-      return taskIds.map((id) => map.get(id) ?? []);
-    }),
+    tagsByTaskId: ownedTasksLoader<Tag[]>(
+      (taskIds) => repos.tag.findByTaskIds(taskIds),
+      () => [],
+    ),
 
     taskCountByTagId: new DataLoader(async (tagIds) => {
       const map = await repos.tag.countTasksByTags([...tagIds]);
@@ -73,29 +94,29 @@ export function createDataLoaders(repos: Repos, userId: string): DataLoaders {
       return taskIds.map((id) => map.get(id) ?? 0);
     }),
 
-    attachmentsByTaskId: new DataLoader(async (taskIds) => {
-      const map = await repos.attachment.findByTaskIds([...taskIds]);
-      return taskIds.map((id) => map.get(id) ?? []);
-    }),
+    attachmentsByTaskId: ownedTasksLoader<TaskAttachment[]>(
+      (taskIds) => repos.attachment.findByTaskIds(taskIds),
+      () => [],
+    ),
 
-    aiAnalysisByTaskId: new DataLoader(async (taskIds) => {
-      const map = await repos.aiAnalysis.findByTaskIds([...taskIds]);
-      return taskIds.map((id) => map.get(id) ?? null);
-    }),
+    aiAnalysisByTaskId: ownedTasksLoader<TaskAiAnalysis | null>(
+      (taskIds) => repos.aiAnalysis.findByTaskIds(taskIds),
+      () => null,
+    ),
 
-    calendarSyncByTaskId: new DataLoader(async (taskIds) => {
-      const map = await repos.calendarSync.findByTaskIds([...taskIds]);
-      return taskIds.map((id) => map.get(id) ?? null);
-    }),
+    calendarSyncByTaskId: ownedTasksLoader<CalendarSync | null>(
+      (taskIds) => repos.calendarSync.findByTaskIds(taskIds),
+      () => null,
+    ),
 
-    sharedTasksBySourceTaskId: new DataLoader(async (taskIds) => {
-      const map = await repos.sharedTask.findBySourceTaskIds([...taskIds]);
-      return taskIds.map((id) => map.get(id) ?? []);
-    }),
+    sharedTasksBySourceTaskId: ownedTasksLoader<SharedTask[]>(
+      (taskIds) => repos.sharedTask.findBySourceTaskIds(taskIds),
+      () => [],
+    ),
 
-    sharedTaskByTargetTaskId: new DataLoader(async (taskIds) => {
-      const map = await repos.sharedTask.findByTargetTaskIds([...taskIds]);
-      return taskIds.map((id) => map.get(id));
-    }),
+    sharedTaskByTargetTaskId: ownedTasksLoader<SharedTask | undefined>(
+      (taskIds) => repos.sharedTask.findByTargetTaskIds(taskIds),
+      () => undefined,
+    ),
   };
 }

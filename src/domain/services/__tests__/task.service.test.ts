@@ -69,7 +69,7 @@ function makeListRepo(overrides: Partial<IListRepository> = {}): IListRepository
     create: vi.fn(),
     update: vi.fn(),
     deleteNonDefault: vi.fn(),
-    updateSortOrder: vi.fn(),
+    reorder: vi.fn(),
     ungroupByGroupId: vi.fn(),
     deleteManyNonDefault: vi.fn(),
     ...overrides,
@@ -98,7 +98,7 @@ function makeStepRepo(overrides: Partial<IStepRepository> = {}): IStepRepository
     update: vi.fn(),
     delete: vi.fn(),
     deleteMany: vi.fn(),
-    updateSortOrder: vi.fn(),
+    reorder: vi.fn(),
     ...overrides,
   };
 }

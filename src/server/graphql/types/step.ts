@@ -1,6 +1,11 @@
 import { builder } from "../builder";
 import { StepRef } from "./refs";
-import { createStepSchema } from "@/lib/graphql-validators";
+import {
+  createStepSchema,
+  updateStepSchema,
+  idListSchema,
+  reorderItemsSchema,
+} from "@/lib/graphql-validators";
 
 export const StepType = StepRef.implement({
   fields: (t) => ({
@@ -50,7 +55,10 @@ builder.mutationField("updateStep", (t) =>
       id: t.arg.string({ required: true }),
       title: t.arg.string({ required: true }),
     },
-    resolve: async (_root, args, ctx) => ctx.services.step.update(ctx.userId!, args.id, args.title),
+    resolve: async (_root, args, ctx) => {
+      const input = updateStepSchema.parse(args);
+      return ctx.services.step.update(ctx.userId!, input.id, input.title);
+    },
   }),
 );
 
@@ -81,7 +89,8 @@ builder.mutationField("deleteSteps", (t) =>
     type: "Boolean",
     authScopes: { authenticated: true },
     args: { ids: t.arg.stringList({ required: true }) },
-    resolve: async (_root, args, ctx) => ctx.services.step.deleteMany(ctx.userId!, args.ids),
+    resolve: async (_root, args, ctx) =>
+      ctx.services.step.deleteMany(ctx.userId!, idListSchema.parse(args.ids)),
   }),
 );
 
@@ -101,6 +110,6 @@ builder.mutationField("reorderSteps", (t) =>
       input: t.arg({ type: [ReorderStepInput], required: true }),
     },
     resolve: async (_root, args, ctx) =>
-      ctx.services.step.reorder(ctx.userId!, args.taskId, args.input),
+      ctx.services.step.reorder(ctx.userId!, args.taskId, reorderItemsSchema.parse(args.input)),
   }),
 );

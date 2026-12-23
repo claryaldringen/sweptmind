@@ -23,7 +23,6 @@ function makeRepo(overrides: Partial<ILocationRepository> = {}): ILocationReposi
     findByUser: vi.fn().mockResolvedValue([]),
     findById: vi.fn(),
     findByIds: vi.fn().mockResolvedValue([]),
-    findByName: vi.fn().mockResolvedValue(undefined),
     create: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
@@ -120,19 +119,59 @@ describe("LocationService", () => {
   });
 
   describe("create – deduplication", () => {
-    it("vrátí existující lokaci pokud se jméno shoduje", async () => {
-      const existing = makeLocation({ name: "Praha" });
-      vi.mocked(repo.findByName).mockResolvedValue(existing);
+    it("vrátí existující lokaci pokud se shoduje jméno i místo", async () => {
+      const existing = makeLocation({ name: "Praha", latitude: 50.0, longitude: 14.4 });
+      vi.mocked(repo.findByUser).mockResolvedValue([existing]);
 
       const result = await service.create("user-1", {
         name: "Praha",
-        latitude: 50.0,
+        latitude: 50.00003, // pár metrů vedle – pořád stejné místo
         longitude: 14.4,
       });
 
-      expect(repo.findByName).toHaveBeenCalledWith("Praha", "user-1");
+      expect(repo.findByUser).toHaveBeenCalledWith("user-1");
       expect(repo.create).not.toHaveBeenCalled();
       expect(result).toEqual(existing);
+    });
+
+    it("stejné jméno na jiných souřadnicích založí novou lokaci s novými souřadnicemi", async () => {
+      // „Moje poloha“ uložená doma nesmí převzít úkol vytvořený v práci
+      const home = makeLocation({
+        id: "home",
+        name: "Moje poloha",
+        latitude: 49.96,
+        longitude: 14.07,
+      });
+      const work = makeLocation({
+        id: "work",
+        name: "Moje poloha",
+        latitude: 50.08,
+        longitude: 14.43,
+      });
+      vi.mocked(repo.findByUser).mockResolvedValue([home]);
+      vi.mocked(repo.create).mockResolvedValue(work);
+
+      const result = await service.create("user-1", {
+        name: "Moje poloha",
+        latitude: 50.08,
+        longitude: 14.43,
+      });
+
+      expect(repo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "Moje poloha", latitude: 50.08, longitude: 14.43 }),
+      );
+      expect(result).toEqual(work);
+    });
+
+    it("stejné místo pod jiným jménem je jiná lokace", async () => {
+      vi.mocked(repo.findByUser).mockResolvedValue([
+        makeLocation({ name: "Domov", latitude: 50.0, longitude: 14.4 }),
+      ]);
+      vi.mocked(repo.create).mockResolvedValue(makeLocation({ name: "Praha" }));
+
+      await service.create("user-1", { name: "Praha", latitude: 50.0, longitude: 14.4 });
+
+      expect(repo.create).toHaveBeenCalled();
     });
   });
 

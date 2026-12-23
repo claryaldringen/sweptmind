@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm";
+import { eq, and, inArray } from "drizzle-orm";
 import type { Database } from "@/server/db";
 import * as schema from "@/server/db/schema";
 import type { SharedTask } from "@/domain/entities/shared-task";
@@ -28,6 +28,18 @@ export class DrizzleSharedTaskRepository implements ISharedTaskRepository {
   async findBySourceTask(taskId: string): Promise<SharedTask[]> {
     return this.db.query.sharedTasks.findMany({
       where: eq(schema.sharedTasks.sourceTaskId, taskId),
+    });
+  }
+
+  async findBySourceTaskAndConnection(
+    taskId: string,
+    connectionId: string,
+  ): Promise<SharedTask | undefined> {
+    return this.db.query.sharedTasks.findFirst({
+      where: and(
+        eq(schema.sharedTasks.sourceTaskId, taskId),
+        eq(schema.sharedTasks.connectionId, connectionId),
+      ),
     });
   }
 
