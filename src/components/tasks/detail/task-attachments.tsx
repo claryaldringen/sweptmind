@@ -2,7 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import { gql } from "@apollo/client";
-import { useMutation, useLazyQuery } from "@apollo/client/react";
+import { useApolloClient, useMutation } from "@apollo/client/react";
 import { File, FileText, Image, Lock, Paperclip, Trash2, Download, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,36 +17,12 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
+import { useTranslations } from "@/lib/i18n";
 import type { LucideIcon } from "lucide-react";
 
 // ---------------------------------------------------------------------------
 // GraphQL operations
 // ---------------------------------------------------------------------------
-
-const REGISTER_ATTACHMENT = gql`
-  mutation RegisterAttachment(
-    $taskId: String!
-    $fileName: String!
-    $fileSize: Int!
-    $mimeType: String!
-    $blobUrl: String!
-  ) {
-    registerAttachment(
-      taskId: $taskId
-      fileName: $fileName
-      fileSize: $fileSize
-      mimeType: $mimeType
-      blobUrl: $blobUrl
-    ) {
-      id
-      taskId
-      fileName
-      fileSize
-      mimeType
-      createdAt
-    }
-  }
-`;
 
 const DELETE_ATTACHMENT = gql`
   mutation DeleteAttachment($id: String!) {
@@ -54,9 +30,14 @@ const DELETE_ATTACHMENT = gql`
   }
 `;
 
-const ATTACHMENT_DOWNLOAD_URL = gql`
-  query AttachmentDownloadUrl($id: String!) {
-    attachmentDownloadUrl(id: $id)
+const NEW_ATTACHMENT_FRAGMENT = gql`
+  fragment NewAttachment on TaskAttachment {
+    id
+    taskId
+    fileName
+    fileSize
+    mimeType
+    createdAt
   }
 `;
 
@@ -74,6 +55,7 @@ interface Attachment {
 }
 
 interface UploadingFile {
+  id: string;
   name: string;
   progress: number;
   status: "uploading" | "done" | "error";
@@ -117,6 +99,18 @@ function getFileIcon(mimeType: string): LucideIcon {
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 
+/** Upload refused by the server; `code` says why (see /api/upload) */
+class UploadError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+  }
+}
+
+/** The file itself comes from the authenticated route, always as a download */
+function downloadHref(attachmentId: string): string {
+  return `/api/attachments/${encodeURIComponent(attachmentId)}`;
+}
+
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
@@ -144,34 +138,27 @@ export function TaskAttachments({
   const [error, setError] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
 
-  const [registerAttachment] = useMutation<{
-    registerAttachment: Attachment;
-  }>(REGISTER_ATTACHMENT, {
-    update(cache, { data }) {
-      if (!data?.registerAttachment) return;
+  const { t } = useTranslations();
+  const client = useApolloClient();
+
+  const addToCache = useCallback(
+    (attachment: Attachment) => {
+      const cache = client.cache;
       cache.modify({
         id: cache.identify({ __typename: "Task", id: taskId }),
         fields: {
           attachments(existing = []) {
             const newRef = cache.writeFragment({
-              data: data.registerAttachment,
-              fragment: gql`
-                fragment NewAttachment on TaskAttachment {
-                  id
-                  taskId
-                  fileName
-                  fileSize
-                  mimeType
-                  createdAt
-                }
-              `,
+              data: { __typename: "TaskAttachment", ...attachment },
+              fragment: NEW_ATTACHMENT_FRAGMENT,
             });
             return [...existing, newRef];
           },
         },
       });
     },
-  });
+    [client, taskId],
+  );
 
   const [deleteAttachment] = useMutation<{ deleteAttachment: boolean }>(DELETE_ATTACHMENT, {
     update(cache, _result, { variables }) {
@@ -192,80 +179,81 @@ export function TaskAttachments({
     },
   });
 
-  const [fetchDownloadUrl] = useLazyQuery<{ attachmentDownloadUrl: string }>(
-    ATTACHMENT_DOWNLOAD_URL,
-    { fetchPolicy: "network-only" },
-  );
-
-  const updateFileProgress = useCallback((fileName: string, progress: number) => {
-    setUploadingFiles((prev) => prev.map((f) => (f.name === fileName ? { ...f, progress } : f)));
+  const updateFileProgress = useCallback((id: string, progress: number) => {
+    setUploadingFiles((prev) => prev.map((f) => (f.id === id ? { ...f, progress } : f)));
   }, []);
 
-  const markFileDone = useCallback((fileName: string) => {
+  const markFileDone = useCallback((id: string) => {
     setUploadingFiles((prev) =>
-      prev.map((f) => (f.name === fileName ? { ...f, status: "done" as const, progress: 100 } : f)),
+      prev.map((f) => (f.id === id ? { ...f, status: "done" as const, progress: 100 } : f)),
     );
     // Remove from list after a short delay
     setTimeout(() => {
-      setUploadingFiles((prev) => prev.filter((f) => f.name !== fileName));
+      setUploadingFiles((prev) => prev.filter((f) => f.id !== id));
     }, 1000);
   }, []);
 
-  const markFileError = useCallback((fileName: string, errorMessage: string) => {
+  const markFileError = useCallback((id: string, errorMessage: string) => {
     setUploadingFiles((prev) =>
-      prev.map((f) =>
-        f.name === fileName ? { ...f, status: "error" as const, error: errorMessage } : f,
-      ),
+      prev.map((f) => (f.id === id ? { ...f, status: "error" as const, error: errorMessage } : f)),
     );
     // Remove from list after a delay so user can see the error
     setTimeout(() => {
-      setUploadingFiles((prev) => prev.filter((f) => f.name !== fileName));
+      setUploadingFiles((prev) => prev.filter((f) => f.id !== id));
     }, 5000);
   }, []);
 
-  async function uploadFile(file: globalThis.File) {
+  /** One request: the server stores the file and creates the attachment */
+  async function uploadFile(id: string, file: globalThis.File) {
     const formData = new FormData();
     formData.append("file", file);
     formData.append("taskId", taskId);
 
-    const { blobUrl } = await new Promise<{ blobUrl: string }>((resolve, reject) => {
+    const attachment = await new Promise<Attachment>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
 
       xhr.upload.addEventListener("progress", (e) => {
         if (e.lengthComputable) {
-          updateFileProgress(file.name, (e.loaded / e.total) * 100);
+          updateFileProgress(id, (e.loaded / e.total) * 100);
         }
       });
 
       xhr.addEventListener("load", () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-          resolve(JSON.parse(xhr.responseText));
-        } else {
-          try {
-            const err = JSON.parse(xhr.responseText);
-            reject(new Error(err.error || "Upload failed"));
-          } catch {
-            reject(new Error("Upload failed"));
+        try {
+          const body = JSON.parse(xhr.responseText);
+          if (xhr.status >= 200 && xhr.status < 300 && body.attachment) {
+            resolve(body.attachment);
+          } else {
+            reject(new UploadError(typeof body.code === "string" ? body.code : "UPLOAD_FAILED"));
           }
+        } catch {
+          // e.g. 413 from the proxy in front of the app
+          reject(new UploadError(xhr.status === 413 ? "FILE_TOO_LARGE" : "UPLOAD_FAILED"));
         }
       });
 
-      xhr.addEventListener("error", () => reject(new Error("Upload failed")));
+      xhr.addEventListener("error", () => reject(new UploadError("UPLOAD_FAILED")));
 
       xhr.open("POST", "/api/upload");
       xhr.send(formData);
     });
 
-    // Register in DB via GraphQL (preserves existing Apollo cache update)
-    await registerAttachment({
-      variables: {
-        taskId,
-        fileName: file.name,
-        fileSize: file.size,
-        mimeType: file.type || "application/octet-stream",
-        blobUrl,
-      },
-    });
+    addToCache(attachment);
+  }
+
+  function uploadErrorMessage(err: unknown): string {
+    switch (err instanceof UploadError ? err.code : "") {
+      case "FILE_TOO_LARGE":
+        return fileTooLargeLabel;
+      case "STORAGE_FULL":
+        return storageFullLabel;
+      case "FILE_TYPE_NOT_ALLOWED":
+        return t("premium.fileTypeNotAllowed");
+      case "PREMIUM_REQUIRED":
+        return premiumRequiredLabel;
+      default:
+        return t("premium.uploadFailed");
+    }
   }
 
   async function handleFiles(files: globalThis.File[]) {
@@ -283,11 +271,13 @@ export function TaskAttachments({
 
     if (validFiles.length === 0) return;
 
-    // Add all files to uploading state
+    // Add all files to uploading state (own id: two files may share a name)
+    const queued = validFiles.map((file) => ({ id: crypto.randomUUID(), file }));
     setUploadingFiles((prev) => [
       ...prev,
-      ...validFiles.map((f) => ({
-        name: f.name,
+      ...queued.map(({ id, file }) => ({
+        id,
+        name: file.name,
         progress: 0,
         status: "uploading" as const,
       })),
@@ -295,16 +285,15 @@ export function TaskAttachments({
 
     // Upload all files concurrently
     await Promise.all(
-      validFiles.map(async (file) => {
+      queued.map(async ({ id, file }) => {
         try {
-          await uploadFile(file);
-          markFileDone(file.name);
+          await uploadFile(id, file);
+          markFileDone(id);
         } catch (err) {
-          const message = err instanceof Error ? err.message : "Upload failed";
-          if (message.includes("storage") || message.includes("limit")) {
+          if (err instanceof UploadError && err.code === "STORAGE_FULL") {
             setError(storageFullLabel);
           }
-          markFileError(file.name, message);
+          markFileError(id, uploadErrorMessage(err));
         }
       }),
     );
@@ -346,17 +335,6 @@ export function TaskAttachments({
     await handleFiles(files);
   }
 
-  async function handleDownload(attachmentId: string) {
-    try {
-      const { data } = await fetchDownloadUrl({ variables: { id: attachmentId } });
-      if (data?.attachmentDownloadUrl) {
-        window.open(data.attachmentDownloadUrl, "_blank");
-      }
-    } catch {
-      // silently fail
-    }
-  }
-
   function handleDelete(attachmentId: string) {
     deleteAttachment({ variables: { id: attachmentId } });
   }
@@ -376,53 +354,52 @@ export function TaskAttachments({
             return (
               <div
                 key={attachment.id}
-                className={cn(
-                  "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm",
-                  !isPremium && "opacity-50",
-                )}
+                className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm"
               >
                 <Icon className="text-muted-foreground h-4 w-4 shrink-0" />
                 <span className="min-w-0 flex-1 truncate">{attachment.fileName}</span>
                 <span className="text-muted-foreground shrink-0 text-xs">
                   {formatFileSize(attachment.fileSize)}
                 </span>
-                {isPremium ? (
-                  <div className="flex shrink-0 items-center gap-0.5">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-6 w-6"
-                      onClick={() => handleDownload(attachment.id)}
-                      title={downloadLabel}
+                <div className="flex shrink-0 items-center gap-0.5">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-6 w-6"
+                    title={downloadLabel}
+                    asChild
+                  >
+                    <a
+                      href={downloadHref(attachment.id)}
+                      download={attachment.fileName}
+                      aria-label={downloadLabel}
                     >
                       <Download className="h-3 w-3" />
-                    </Button>
-                    <AlertDialog>
-                      <AlertDialogTrigger asChild>
-                        <Button variant="ghost" size="icon" className="h-6 w-6" title={deleteLabel}>
-                          <Trash2 className="h-3 w-3" />
-                        </Button>
-                      </AlertDialogTrigger>
-                      <AlertDialogContent>
-                        <AlertDialogHeader>
-                          <AlertDialogTitle>{deleteConfirmTitle}</AlertDialogTitle>
-                          <AlertDialogDescription>{deleteConfirmDesc}</AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                          <AlertDialogCancel>{deleteConfirmCancel}</AlertDialogCancel>
-                          <AlertDialogAction
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                            onClick={() => handleDelete(attachment.id)}
-                          >
-                            {deleteConfirmAction}
-                          </AlertDialogAction>
-                        </AlertDialogFooter>
-                      </AlertDialogContent>
-                    </AlertDialog>
-                  </div>
-                ) : (
-                  <Lock className="text-muted-foreground h-3 w-3 shrink-0" />
-                )}
+                    </a>
+                  </Button>
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <Button variant="ghost" size="icon" className="h-6 w-6" title={deleteLabel}>
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>{deleteConfirmTitle}</AlertDialogTitle>
+                        <AlertDialogDescription>{deleteConfirmDesc}</AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>{deleteConfirmCancel}</AlertDialogCancel>
+                        <AlertDialogAction
+                          className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                          onClick={() => handleDelete(attachment.id)}
+                        >
+                          {deleteConfirmAction}
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+                </div>
               </div>
             );
           })}
@@ -475,7 +452,7 @@ export function TaskAttachments({
           {uploadingFiles.length > 0 && (
             <div className="space-y-1.5">
               {uploadingFiles.map((file) => (
-                <div key={file.name} className="space-y-0.5 px-2">
+                <div key={file.id} className="space-y-0.5 px-2">
                   <div className="flex items-center justify-between text-xs">
                     <span className="min-w-0 flex-1 truncate">{file.name}</span>
                     <span

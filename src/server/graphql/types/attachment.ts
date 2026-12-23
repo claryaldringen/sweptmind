@@ -15,30 +15,6 @@ export const AttachmentType = AttachmentRef.implement({
   }),
 });
 
-// Mutation: register attachment (client already uploaded to Vercel Blob)
-builder.mutationField("registerAttachment", (t) =>
-  t.field({
-    type: AttachmentRef,
-    authScopes: { authenticated: true },
-    args: {
-      taskId: t.arg.string({ required: true }),
-      fileName: t.arg.string({ required: true }),
-      fileSize: t.arg.int({ required: true }),
-      mimeType: t.arg.string({ required: true }),
-      blobUrl: t.arg.string({ required: true }),
-    },
-    resolve: async (_root, args, ctx) => {
-      return ctx.services.attachment.createRecord(ctx.userId!, {
-        taskId: args.taskId,
-        fileName: args.fileName,
-        fileSize: args.fileSize,
-        mimeType: args.mimeType,
-        blobUrl: args.blobUrl,
-      });
-    },
-  }),
-);
-
 // Mutation: delete attachment
 builder.mutationField("deleteAttachment", (t) =>
   t.field({
@@ -54,7 +30,7 @@ builder.mutationField("deleteAttachment", (t) =>
   }),
 );
 
-// Query: download attachment URL
+// Query: where to download the attachment from (authenticated route, not the file itself)
 builder.queryField("attachmentDownloadUrl", (t) =>
   t.field({
     type: "String",
@@ -63,7 +39,7 @@ builder.queryField("attachmentDownloadUrl", (t) =>
       id: t.arg.string({ required: true }),
     },
     resolve: async (_root, args, ctx) => {
-      return ctx.services.attachment.download(args.id, ctx.userId!);
+      return ctx.services.attachment.getDownloadUrl(args.id, ctx.userId!);
     },
   }),
 );
