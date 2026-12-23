@@ -365,7 +365,12 @@ export const it: Dictionary = {
     done: "Fatto, ti riporto all'app SweptMind.",
     openApp: "Apri SweptMind",
     expired: "L'accesso è scaduto. Riprova dall'app.",
-    account: "Account: {email}",
+    confirm: "Accedere all'app SweptMind come {account}?",
+    confirmHint:
+      "Continua solo se hai appena avviato l'accesso dall'app SweptMind su questo dispositivo.",
+    continue: "Continua",
+    cancel: "Annulla",
+    cancelled: "Accesso annullato. Puoi chiudere questa finestra.",
     otherAccount: "Usa un altro account",
   },
   androidApp: {

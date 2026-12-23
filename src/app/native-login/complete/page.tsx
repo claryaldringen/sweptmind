@@ -3,13 +3,8 @@ import { cookies } from "next/headers";
 import { auth } from "@/lib/auth";
 import { dictionaries } from "@/lib/i18n/dictionaries";
 import { getRequestLocale } from "@/lib/i18n/server";
-import {
-  createNativeLoginCode,
-  isValidChallenge,
-  NATIVE_CHALLENGE_COOKIE,
-  NATIVE_REDIRECT_URL,
-} from "@/lib/native-login";
-import { NativeLoginRedirect, NativeLoginSignIn } from "./native-login-client";
+import { isValidChallenge, NATIVE_CHALLENGE_COOKIE } from "@/lib/native-login";
+import { NativeLoginConfirm, NativeLoginSignIn } from "./native-login-client";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -29,14 +24,24 @@ export default async function NativeLoginCompletePage() {
     if (!session?.user?.id) {
       content = <NativeLoginSignIn hint={t.signingIn} buttonLabel={dict.auth.continueGoogle} />;
     } else {
-      const code = createNativeLoginCode(session.user.id, challenge, secret);
+      // No code yet: any app can open this page with its own challenge, so the code is
+      // created only when the user confirms (POST /native-login/confirm)
+      const { name, email } = session.user;
+      const account = name && email ? `${name} (${email})` : (name ?? email ?? "");
       content = (
-        <NativeLoginRedirect
-          href={`${NATIVE_REDIRECT_URL}?code=${encodeURIComponent(code)}`}
-          message={t.done}
-          openLabel={t.openApp}
-          account={t.account.replace("{email}", session.user.email ?? "")}
-          otherAccountLabel={t.otherAccount}
+        <NativeLoginConfirm
+          labels={{
+            question: t.confirm.replace("{account}", account),
+            hint: t.confirmHint,
+            continue: t.continue,
+            cancel: t.cancel,
+            cancelled: t.cancelled,
+            done: t.done,
+            openApp: t.openApp,
+            otherAccount: t.otherAccount,
+            expired: t.expired,
+            failed: t.failed,
+          }}
         />
       );
     }

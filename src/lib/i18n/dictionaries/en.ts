@@ -360,7 +360,12 @@ export const en: Dictionary = {
     done: "Done – taking you back to the SweptMind app.",
     openApp: "Open SweptMind",
     expired: "The sign-in expired. Try again in the app.",
-    account: "Account: {email}",
+    confirm: "Sign in to the SweptMind app as {account}?",
+    confirmHint:
+      "Continue only if you have just started signing in from the SweptMind app on this device.",
+    continue: "Continue",
+    cancel: "Cancel",
+    cancelled: "Sign-in cancelled. You can close this window.",
     otherAccount: "Use another account",
   },
   androidApp: {

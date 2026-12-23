@@ -367,7 +367,12 @@ export const de: Dictionary = {
     done: "Fertig – zurück zur SweptMind-App.",
     openApp: "SweptMind öffnen",
     expired: "Die Anmeldung ist abgelaufen. Versuche es in der App erneut.",
-    account: "Konto: {email}",
+    confirm: "In der SweptMind-App als {account} anmelden?",
+    confirmHint:
+      "Fahre nur fort, wenn du die Anmeldung gerade in der SweptMind-App auf diesem Gerät gestartet hast.",
+    continue: "Weiter",
+    cancel: "Abbrechen",
+    cancelled: "Anmeldung abgebrochen. Du kannst dieses Fenster schließen.",
     otherAccount: "Anderes Konto verwenden",
   },
   androidApp: {
