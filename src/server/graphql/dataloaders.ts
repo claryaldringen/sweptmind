@@ -1,7 +1,7 @@
 import DataLoader from "dataloader";
 import type { List } from "@/domain/entities/list";
 import type { Location } from "@/domain/entities/location";
-import type { Step } from "@/domain/entities/task";
+import type { Step, Task } from "@/domain/entities/task";
 import type { Tag } from "@/domain/entities/tag";
 import type { TaskAttachment } from "@/domain/entities/task-attachment";
 import type { TaskAiAnalysis } from "@/domain/entities/task-ai-analysis";
@@ -12,6 +12,8 @@ import type { Repos } from "@/infrastructure/container";
 export interface DataLoaders {
   listById: DataLoader<string, List | undefined>;
   locationById: DataLoader<string, Location | undefined>;
+  /** A task of the signed-in user by id (others resolve to undefined). */
+  taskById: DataLoader<string, Task | undefined>;
   stepsByTaskId: DataLoader<string, Step[]>;
   tagsByTaskId: DataLoader<string, Tag[]>;
   taskCountByListId: DataLoader<string, number>;
@@ -36,6 +38,12 @@ export function createDataLoaders(repos: Repos, userId: string): DataLoaders {
     locationById: new DataLoader(async (ids) => {
       const locations = await repos.location.findByIds([...ids], userId);
       const map = new Map(locations.map((l) => [l.id, l]));
+      return ids.map((id) => map.get(id));
+    }),
+
+    taskById: new DataLoader(async (ids) => {
+      const tasks = await repos.task.findByIds([...ids], userId);
+      const map = new Map(tasks.map((t) => [t.id, t]));
       return ids.map((id) => map.get(id));
     }),
 
