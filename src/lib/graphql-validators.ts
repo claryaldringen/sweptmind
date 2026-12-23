@@ -42,9 +42,9 @@ export const updateTaskSchema = z.object({
   locationRadius: z.number().min(0.1).max(100).nullish(),
   deviceContext: deviceContextEnum,
   blockedByTaskId: z.string().uuid().nullish(),
-  shareCompletionMode: z.string().nullish(),
-  shareCompletionAction: z.string().nullish(),
-  shareCompletionListId: z.string().nullish(),
+  shareCompletionMode: z.enum(["any", "all"]).nullish(),
+  shareCompletionAction: z.enum(["complete", "move"]).nullish(),
+  shareCompletionListId: z.string().uuid().nullish(),
   forceCalendarSync: z.boolean().nullish(),
   skipMissedRecurrence: z.boolean().nullish(),
 });
@@ -56,6 +56,47 @@ export const importTaskSchema = z.object({
   isCompleted: z.boolean().nullish(),
   listName: z.string().max(200).nullish(),
 });
+
+/** Caps on list arguments — one request must not carry an unbounded amount of work. */
+export const MAX_BULK_TASKS = 1000;
+export const MAX_REORDER_TASKS = 2000;
+export const MAX_IMPORT_TASKS = 5000;
+export const MAX_SEARCH_QUERY_LENGTH = 200;
+export const MAX_PAGE_SIZE = 1000;
+export const MAX_COMPLETED_PAGE_SIZE = 200;
+
+const entityId = z.string().min(1).max(100);
+
+export const importTasksSchema = z.array(importTaskSchema).max(MAX_IMPORT_TASKS);
+
+export const taskIdsSchema = z.array(entityId).max(MAX_BULK_TASKS);
+
+export const bulkTaskUpdateSchema = z.object({
+  listId: z.string().uuid().nullish(),
+  dueDate: dateString,
+  dueDateEnd: dateString,
+  recurrence: z.string().max(500).nullish(),
+  deviceContext: deviceContextEnum,
+});
+
+export const reorderTasksSchema = z
+  .array(z.object({ id: entityId, sortOrder: z.number().int() }))
+  .max(MAX_REORDER_TASKS);
+
+export const searchTasksSchema = z.object({
+  query: z.string().max(MAX_SEARCH_QUERY_LENGTH),
+  tagIds: z.array(entityId).max(100).nullish(),
+});
+
+/** Page size within 1…max; a missing or non-positive value falls back to the default. */
+export function clampLimit(limit: number | null | undefined, fallback: number, max: number) {
+  if (limit == null || limit < 1) return Math.min(fallback, max);
+  return Math.min(limit, max);
+}
+
+export function clampOffset(offset: number | null | undefined): number {
+  return offset == null || offset < 0 ? 0 : offset;
+}
 
 export const createListSchema = z.object({
   id: z.string().uuid().nullish(),

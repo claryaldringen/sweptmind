@@ -1,6 +1,11 @@
 import type { Task } from "../entities/task";
 import type { CreateTaskInput, UpdateTaskInput, ReorderItem } from "../entities/task";
-import type { ITaskRepository, PaginationOpts } from "../repositories/task.repository";
+import type {
+  ITaskRepository,
+  ITaskBatchRepository,
+  NewTaskValues,
+  PaginationOpts,
+} from "../repositories/task.repository";
 import type { IListRepository } from "../repositories/list.repository";
 import type { IStepRepository } from "../repositories/step.repository";
 import type { List } from "../entities/list";
@@ -8,7 +13,14 @@ import type { IUserRepository } from "../repositories/user.repository";
 import { alignDueDateToRecurrence, nextOccurrenceFrom } from "./recurrence";
 import { computeDefaultReminder } from "./task-visibility";
 import { resolveTimeZone, toLocalDateTime } from "./task-notifications";
-import { format } from "date-fns";
+import {
+  addCalendarDays,
+  calendarDaysBetween,
+  isRangeReversed,
+  moveRangeEnd,
+  shiftRangeEnd,
+} from "./task-date-range";
+import type { ILocationRepository } from "../repositories/location.repository";
 import type { TaskSharingService } from "./task-sharing.service";
 import type { ITagRepository } from "../repositories/tag.repository";
 
@@ -25,22 +37,39 @@ export interface ImportTasksResult {
   createdLists: string[];
 }
 
-/** End of a date range moved along with its start to `nextDueDate` (same length). */
-function shiftRangeEnd(task: Task, nextDueDate: string): string | undefined {
-  if (!task.dueDateEnd || !task.dueDate) return undefined;
-  const startMs = new Date(task.dueDate.split("T")[0]).getTime();
-  const endMs = new Date(task.dueDateEnd.split("T")[0]).getTime();
-  const durationDays = Math.round((endMs - startMs) / (1000 * 60 * 60 * 24));
-  if (durationDays <= 0) return undefined;
-  const newEnd = new Date(nextDueDate.split("T")[0]);
-  newEnd.setDate(newEnd.getDate() + durationDays);
-  const endTimeSuffix = task.dueDateEnd.includes("T") ? "T" + task.dueDateEnd.split("T")[1] : "";
-  return format(newEnd, "yyyy-MM-dd") + endTimeSuffix;
+export type BulkTaskUpdateInput = Pick<
+  UpdateTaskInput,
+  "listId" | "dueDate" | "dueDateEnd" | "recurrence" | "deviceContext"
+>;
+
+function logBackgroundFailure(err: unknown): void {
+  console.error("[TaskService] background operation failed:", err);
+}
+
+/**
+ * Reminder for the next occurrence: a reminder the task already has keeps its distance
+ * from the due date (a manually chosen one survives), otherwise the default applies.
+ */
+function reminderForNextOccurrence(task: Task, nextDueDate: string): string | null {
+  if (!task.reminderAt || !task.dueDate) return computeDefaultReminder(nextDueDate);
+  return addCalendarDays(task.reminderAt, calendarDaysBetween(task.dueDate, nextDueDate));
+}
+
+/** Due date, end of range and reminder of a recurring task moved to `nextDueDate`. */
+function occurrenceUpdates(task: Task, nextDueDate: string): Partial<Task> {
+  const updates: Partial<Task> = {
+    dueDate: nextDueDate,
+    reminderAt: reminderForNextOccurrence(task, nextDueDate),
+  };
+  if (task.dueDate && task.dueDateEnd) {
+    updates.dueDateEnd = shiftRangeEnd(task.dueDate, task.dueDateEnd, nextDueDate);
+  }
+  return updates;
 }
 
 export class TaskService {
   constructor(
-    private readonly taskRepo: ITaskRepository,
+    private readonly taskRepo: ITaskRepository & ITaskBatchRepository,
     private readonly listRepo: IListRepository | null = null,
     private readonly stepRepo: IStepRepository | null = null,
     private readonly googleCalendarService?: {
@@ -50,7 +79,53 @@ export class TaskService {
     private readonly taskSharingService?: TaskSharingService,
     private readonly tagRepo?: ITagRepository,
     private readonly userRepo?: Pick<IUserRepository, "getTimeZone">,
+    private readonly locationRepo?: Pick<ILocationRepository, "findById">,
   ) {}
+
+  /** Runs a side effect (calendar, sharing) without making the caller wait or fail. */
+  private background(work: () => Promise<unknown>): void {
+    try {
+      Promise.resolve(work()).catch(logBackgroundFailure);
+    } catch (err) {
+      logBackgroundFailure(err);
+    }
+  }
+
+  private async assertListOwned(listId: string, userId: string): Promise<void> {
+    if (!this.listRepo) throw new Error("ListRepository not configured");
+    if (!(await this.listRepo.findById(listId, userId))) throw new Error("List not found");
+  }
+
+  private async assertLocationOwned(locationId: string, userId: string): Promise<void> {
+    if (!this.locationRepo) throw new Error("LocationRepository not configured");
+    if (!(await this.locationRepo.findById(locationId, userId))) {
+      throw new Error("Location not found");
+    }
+  }
+
+  /**
+   * `taskId` may wait for `blockerId` only when the blocker is the user's own task and
+   * doesn't (directly or through other tasks) wait for `taskId` itself — two tasks
+   * blocking each other would both stay hidden forever.
+   */
+  private async assertCanDependOn(
+    taskId: string,
+    userId: string,
+    blockerId: string,
+  ): Promise<void> {
+    if (blockerId === taskId) throw new Error("Circular dependency");
+    const blocker = await this.taskRepo.findById(blockerId, userId);
+    if (!blocker) throw new Error("Blocking task not found");
+
+    const visited = new Set<string>([taskId, blockerId]);
+    let currentId = blocker.blockedByTaskId;
+    while (currentId) {
+      if (visited.has(currentId)) throw new Error("Circular dependency");
+      visited.add(currentId);
+      const current = await this.taskRepo.findById(currentId, userId);
+      currentId = current?.blockedByTaskId ?? null;
+    }
+  }
 
   /** Today's date in the user's time zone (the server runs in UTC). */
   private async localToday(userId: string): Promise<string> {
@@ -101,10 +176,18 @@ export class TaskService {
   }
 
   async create(userId: string, input: CreateTaskInput): Promise<Task> {
+    await this.assertListOwned(input.listId, userId);
+    if (input.locationId) await this.assertLocationOwned(input.locationId, userId);
+
+    const dueDate = input.dueDate ?? null;
+    const dueDateEnd = input.dueDateEnd ?? null;
+    if (dueDate && dueDateEnd && isRangeReversed(dueDate, dueDateEnd)) {
+      throw new Error("Due date end is before its start");
+    }
+
     const minSort = await this.taskRepo.findMinSortOrder(input.listId);
     const sortOrder = (minSort ?? 1) - 1;
 
-    const dueDate = input.dueDate ?? null;
     const created = await this.taskRepo.create({
       ...(input.id ? { id: input.id } : {}),
       userId,
@@ -112,23 +195,24 @@ export class TaskService {
       title: input.title,
       notes: input.notes ?? null,
       dueDate,
-      dueDateEnd: input.dueDateEnd ?? null,
+      dueDateEnd,
       reminderAt: computeDefaultReminder(dueDate),
       locationId: input.locationId ?? null,
       deviceContext: input.deviceContext ?? null,
       sortOrder,
     });
 
-    if (this.googleCalendarService && created.dueDate) {
-      this.googleCalendarService
-        .pushTask(userId, created)
-        .catch((err) => console.error("[TaskService] background operation failed:", err));
-    }
+    if (created.dueDate) this.pushToCalendar(userId, created);
 
     return created;
   }
 
-  async update(id: string, userId: string, input: UpdateTaskInput): Promise<Task> {
+  /**
+   * The column changes an update input means for `task` — shared by `update` and
+   * `updateMany`. Ownership of referenced lists, locations and tasks is checked by the
+   * callers; `today` is only needed when a recurrence is being set.
+   */
+  private buildUpdates(task: Task, input: UpdateTaskInput, today: string | null): Partial<Task> {
     const updates: Partial<Task> = {};
     if (input.title != null) updates.title = input.title;
     if (input.notes !== undefined) updates.notes = input.notes ?? null;
@@ -146,17 +230,13 @@ export class TaskService {
       updates.recurrence = input.recurrence ?? null;
 
       // Auto-set dueDate when recurrence is configured and dueDate is missing or past
-      if (input.recurrence && input.dueDate === undefined) {
-        const currentTask = await this.taskRepo.findById(id, userId);
-        if (currentTask) {
-          const today = await this.localToday(userId);
-          if (!currentTask.dueDate || currentTask.dueDate.slice(0, 10) < today) {
-            const aligned = alignDueDateToRecurrence(input.recurrence, currentTask, today);
-            if (aligned) {
-              updates.dueDate = aligned.dueDate;
-              if (input.dueDateEnd === undefined) updates.dueDateEnd = aligned.dueDateEnd;
-              updates.reminderAt = computeDefaultReminder(aligned.dueDate);
-            }
+      if (input.recurrence && input.dueDate === undefined && today) {
+        if (!task.dueDate || task.dueDate.slice(0, 10) < today) {
+          const aligned = alignDueDateToRecurrence(input.recurrence, task, today);
+          if (aligned) {
+            updates.dueDate = aligned.dueDate;
+            if (input.dueDateEnd === undefined) updates.dueDateEnd = aligned.dueDateEnd;
+            updates.reminderAt = computeDefaultReminder(aligned.dueDate);
           }
         }
       }
@@ -168,34 +248,80 @@ export class TaskService {
     if (input.dueDate === null) {
       updates.dueDateEnd = null;
     }
+
+    // A range must not end before it starts
+    const start = "dueDate" in updates ? updates.dueDate : task.dueDate;
+    const end = "dueDateEnd" in updates ? updates.dueDateEnd : task.dueDateEnd;
+    if (start && end && isRangeReversed(start, end)) {
+      if (input.dueDateEnd != null) throw new Error("Due date end is before its start");
+      // The start moved past an end the caller didn't touch — the end moves along
+      if ("dueDate" in updates) updates.dueDateEnd = moveRangeEnd(task.dueDate, end, start);
+    }
+
     if (input.listId != null) updates.listId = input.listId;
     if (input.locationId !== undefined) updates.locationId = input.locationId ?? null;
     if (input.locationRadius !== undefined) updates.locationRadius = input.locationRadius ?? null;
     if (input.deviceContext !== undefined) updates.deviceContext = input.deviceContext ?? null;
     if (input.blockedByTaskId !== undefined)
       updates.blockedByTaskId = input.blockedByTaskId ?? null;
+    if (input.shareCompletionMode !== undefined)
+      updates.shareCompletionMode = input.shareCompletionMode ?? null;
+    if (input.shareCompletionAction !== undefined)
+      updates.shareCompletionAction = input.shareCompletionAction ?? null;
+    if (input.shareCompletionListId !== undefined)
+      updates.shareCompletionListId = input.shareCompletionListId ?? null;
     if (input.forceCalendarSync !== undefined)
       updates.forceCalendarSync = input.forceCalendarSync ?? false;
     if (input.skipMissedRecurrence !== undefined)
       updates.skipMissedRecurrence = input.skipMissedRecurrence ?? false;
+    return updates;
+  }
+
+  /** Today in the user's time zone when the input sets a recurrence that may move the due date. */
+  private async todayForRecurrence(userId: string, input: UpdateTaskInput): Promise<string | null> {
+    return input.recurrence && input.dueDate === undefined ? this.localToday(userId) : null;
+  }
+
+  private pushToCalendar(userId: string, task: Task): void {
+    const calendar = this.googleCalendarService;
+    if (calendar) this.background(() => calendar.pushTask(userId, task));
+  }
+
+  private syncShared(taskId: string, updates: Partial<Task>): void {
+    const sharing = this.taskSharingService;
+    if (sharing) this.background(() => sharing.syncSharedFields(taskId, updates));
+  }
+
+  async update(id: string, userId: string, input: UpdateTaskInput): Promise<Task> {
+    const task = await this.taskRepo.findById(id, userId);
+    if (!task) throw new Error("Task not found");
+
+    if (input.listId != null && input.listId !== task.listId) {
+      await this.assertListOwned(input.listId, userId);
+    }
+    if (input.locationId != null && input.locationId !== task.locationId) {
+      await this.assertLocationOwned(input.locationId, userId);
+    }
+    if (
+      input.shareCompletionListId != null &&
+      input.shareCompletionListId !== task.shareCompletionListId
+    ) {
+      await this.assertListOwned(input.shareCompletionListId, userId);
+    }
+    if (input.blockedByTaskId != null && input.blockedByTaskId !== task.blockedByTaskId) {
+      await this.assertCanDependOn(id, userId, input.blockedByTaskId);
+    }
+
+    const today = await this.todayForRecurrence(userId, input);
+    const updates = this.buildUpdates(task, input, today);
 
     const updated = await this.taskRepo.update(id, userId, updates);
+    if (!updated) throw new Error("Task not found");
 
-    if (this.googleCalendarService && updated.dueDate) {
-      this.googleCalendarService
-        .pushTask(userId, updated)
-        .catch((err) => console.error("[TaskService] background operation failed:", err));
-    } else if (this.googleCalendarService && !updated.dueDate) {
-      this.googleCalendarService
-        .deleteTaskEvent(userId, id)
-        .catch((err) => console.error("[TaskService] background operation failed:", err));
-    }
-
-    if (this.taskSharingService) {
-      this.taskSharingService
-        .syncSharedFields(id, updates)
-        .catch((err) => console.error("[TaskService] background operation failed:", err));
-    }
+    const calendar = this.googleCalendarService;
+    if (updated.dueDate) this.pushToCalendar(userId, updated);
+    else if (calendar) this.background(() => calendar.deleteTaskEvent(userId, id));
+    this.syncShared(id, updates);
 
     return updated;
   }
@@ -203,21 +329,20 @@ export class TaskService {
   /**
    * `deleteFromCalendar` also removes the task's Google Calendar event (the user is asked
    * in the UI). It must run before the task is deleted — the calendar link is deleted
-   * with the task.
+   * with the task. So must the notification for people the task is shared with: the
+   * shares disappear with the task. Nothing happens for a task that isn't the user's.
    */
   async delete(
     id: string,
     userId: string,
     options: { deleteFromCalendar?: boolean } = {},
   ): Promise<boolean> {
-    if (options.deleteFromCalendar) await this.deleteCalendarEvents(userId, [id]);
-    await this.taskRepo.delete(id, userId);
+    const task = await this.taskRepo.findById(id, userId);
+    if (!task) return true;
 
-    if (this.taskSharingService) {
-      this.taskSharingService
-        .notifyOwnerAction(id, "deleted")
-        .catch((err) => console.error("[TaskService] background operation failed:", err));
-    }
+    if (options.deleteFromCalendar) await this.deleteCalendarEvents(userId, [id]);
+    await this.notifyOwnerDeleted([id]);
+    await this.taskRepo.delete(id, userId);
 
     return true;
   }
@@ -226,53 +351,78 @@ export class TaskService {
     const task = await this.taskRepo.findById(id, userId);
     if (!task) throw new Error("Task not found");
 
-    // Recurring task being completed → reset with next dueDate. Occurrences already in
-    // the past are skipped — completing it late shouldn't leave it overdue again.
     if (!task.isCompleted && task.recurrence) {
-      const today = await this.localToday(userId);
-      const baseDueDate = task.dueDate ?? today;
-      const nextDueDate = nextOccurrenceFrom(task.recurrence, baseDueDate, today);
-      const recurrenceUpdates: Partial<Task> = {
-        isCompleted: false,
-        completedAt: null,
-        dueDate: nextDueDate ?? baseDueDate,
-        reminderAt: computeDefaultReminder(nextDueDate ?? baseDueDate),
-      };
-      const dueDateEnd = nextDueDate ? shiftRangeEnd(task, nextDueDate) : undefined;
-      if (dueDateEnd) recurrenceUpdates.dueDateEnd = dueDateEnd;
-
-      const toggled = await this.taskRepo.update(id, userId, recurrenceUpdates);
-
-      if (this.googleCalendarService && toggled.dueDate) {
-        this.googleCalendarService
-          .pushTask(userId, toggled)
-          .catch((err) => console.error("[TaskService] background operation failed:", err));
-      }
-
-      return toggled;
+      return this.completeRecurring(task, userId, await this.localToday(userId));
     }
 
     const toggled = await this.taskRepo.update(id, userId, {
       isCompleted: !task.isCompleted,
       completedAt: !task.isCompleted ? new Date() : null,
     });
+    if (!toggled) throw new Error("Task not found");
 
-    if (this.googleCalendarService && toggled.dueDate) {
-      this.googleCalendarService
-        .pushTask(userId, toggled)
-        .catch((err) => console.error("[TaskService] background operation failed:", err));
-    }
-
-    if (this.taskSharingService && toggled.isCompleted) {
-      this.taskSharingService
-        .notifyOwnerAction(id, "completed")
-        .catch((err) => console.error("[TaskService] background operation failed:", err));
-      this.taskSharingService
-        .evaluateCompletionRule(id, userId)
-        .catch((err) => console.error("[TaskService] background operation failed:", err));
+    if (toggled.dueDate) this.pushToCalendar(userId, toggled);
+    if (toggled.isCompleted) {
+      this.background(() => this.runCompletionHooks(id, userId));
     }
 
     return toggled;
+  }
+
+  /**
+   * Completing a recurring task moves it to its next occurrence instead of finishing it.
+   * Occurrences already in the past are skipped — completing it late shouldn't leave it
+   * overdue again. The next occurrence starts with its steps unchecked, and tasks that
+   * waited for this one are released (it never becomes completed itself).
+   */
+  private async completeRecurring(task: Task, userId: string, today: string): Promise<Task> {
+    const baseDueDate = task.dueDate ?? today;
+    const nextDueDate = nextOccurrenceFrom(task.recurrence!, baseDueDate, today);
+    const updates: Partial<Task> = {
+      isCompleted: false,
+      completedAt: null,
+      ...(nextDueDate
+        ? occurrenceUpdates(task, nextDueDate)
+        : { dueDate: baseDueDate, reminderAt: computeDefaultReminder(baseDueDate) }),
+    };
+
+    const rolled = await this.taskRepo.update(task.id, userId, updates);
+    if (!rolled) throw new Error("Task not found");
+
+    await this.resetSteps(task.id);
+    await this.releaseDependents(task.id, userId);
+
+    if (rolled.dueDate) this.pushToCalendar(userId, rolled);
+    this.syncShared(task.id, updates);
+
+    return rolled;
+  }
+
+  private async resetSteps(taskId: string): Promise<void> {
+    const stepRepo = this.stepRepo;
+    if (!stepRepo) return;
+    const steps = await stepRepo.findByTask(taskId);
+    await Promise.all(
+      steps
+        .filter((step) => step.isCompleted)
+        .map((step) => stepRepo.update(step.id, { isCompleted: false })),
+    );
+  }
+
+  private async releaseDependents(taskId: string, userId: string): Promise<void> {
+    const dependentIds = await this.taskRepo.findDependentTaskIds(taskId);
+    if (dependentIds.length === 0) return;
+    await this.taskRepo.updateMany(dependentIds, userId, { blockedByTaskId: null });
+  }
+
+  /** What follows a task being completed for people it is shared with. */
+  private async runCompletionHooks(taskId: string, userId: string): Promise<void> {
+    const sharing = this.taskSharingService;
+    if (!sharing) return;
+    await Promise.all([
+      sharing.notifyOwnerAction(taskId, "completed").catch(logBackgroundFailure),
+      sharing.evaluateCompletionRule(taskId, userId).catch(logBackgroundFailure),
+    ]);
   }
 
   /**
@@ -290,25 +440,17 @@ export class TaskService {
     });
     if (!nextDueDate) return null;
 
-    const updates: Partial<Task> = {
-      dueDate: nextDueDate,
-      reminderAt: computeDefaultReminder(nextDueDate),
-    };
-    const dueDateEnd = shiftRangeEnd(task, nextDueDate);
-    if (dueDateEnd) updates.dueDateEnd = dueDateEnd;
-
+    const updates = occurrenceUpdates(task, nextDueDate);
     const moved = await this.taskRepo.update(id, userId, updates);
-    if (this.googleCalendarService && moved.dueDate) {
-      this.googleCalendarService
-        .pushTask(userId, moved)
-        .catch((err) => console.error("[TaskService] background operation failed:", err));
-    }
+    if (!moved) return null;
+
+    if (moved.dueDate) this.pushToCalendar(userId, moved);
+    this.syncShared(id, updates);
     return moved;
   }
+
   async reorder(userId: string, items: ReorderItem[]): Promise<boolean> {
-    for (const item of items) {
-      await this.taskRepo.updateSortOrder(item.id, userId, item.sortOrder);
-    }
+    await this.taskRepo.updateSortOrders(userId, items);
     return true;
   }
 
@@ -332,36 +474,38 @@ export class TaskService {
       listMap.set(list.name.toLowerCase(), list.id);
     }
 
-    // Resolve list IDs for all unique list names
-    const uniqueListNames = [
-      ...new Set(tasks.map((t) => t.listName?.trim()).filter((n): n is string => !!n)),
-    ];
-    for (const name of uniqueListNames) {
-      if (!listMap.has(name.toLowerCase())) {
-        const maxSort = await this.listRepo.findMaxSortOrder(userId);
-        const newList = await this.listRepo.create({
-          userId,
-          name,
-          sortOrder: (maxSort ?? -1) + 1,
-        });
+    const items = tasks.filter((t) => t.title?.trim());
+
+    // Create the lists that don't exist yet
+    const newListNames = [
+      ...new Set(items.map((t) => t.listName?.trim()).filter((n): n is string => !!n)),
+    ].filter((name) => !listMap.has(name.toLowerCase()));
+    if (newListNames.length > 0) {
+      let listSort = (await this.listRepo.findMaxSortOrder(userId)) ?? -1;
+      for (const name of newListNames) {
+        if (listMap.has(name.toLowerCase())) continue; // differs only by case from one just made
+        const newList = await this.listRepo.create({ userId, name, sortOrder: ++listSort });
         listMap.set(name.toLowerCase(), newList.id);
         createdLists.push(name);
       }
     }
 
-    let importedCount = 0;
-    for (const task of tasks) {
-      if (!task.title?.trim()) continue;
+    // New tasks go above the existing ones — one lookup per list, then counted down locally
+    const nextSortByList = new Map<string, number>();
+    const values: NewTaskValues[] = [];
+    const completedAt = new Date();
+    for (const task of items) {
+      const listName = task.listName?.trim().toLowerCase();
+      const listId = (listName && listMap.get(listName)) || defaultList.id;
 
-      const listId = task.listName?.trim()
-        ? (listMap.get(task.listName.trim().toLowerCase()) ?? defaultList.id)
-        : defaultList.id;
-
-      const minSort = await this.taskRepo.findMinSortOrder(listId);
-      const sortOrder = (minSort ?? 1) - 1;
+      let sortOrder = nextSortByList.get(listId);
+      if (sortOrder === undefined) {
+        sortOrder = ((await this.taskRepo.findMinSortOrder(listId)) ?? 1) - 1;
+      }
+      nextSortByList.set(listId, sortOrder - 1);
 
       const dueDate = task.dueDate ?? null;
-      const created = await this.taskRepo.create({
+      values.push({
         userId,
         listId,
         title: task.title.trim(),
@@ -370,19 +514,14 @@ export class TaskService {
         dueDateEnd: null,
         reminderAt: computeDefaultReminder(dueDate),
         sortOrder,
+        ...(task.isCompleted ? { isCompleted: true, completedAt } : {}),
       });
-
-      if (task.isCompleted) {
-        await this.taskRepo.update(created.id, userId, {
-          isCompleted: true,
-          completedAt: new Date(),
-        });
-      }
-
-      importedCount++;
     }
 
-    return { importedCount, createdLists };
+    // One repository call — the tasks land whole or not at all
+    await this.taskRepo.createMany(values);
+
+    return { importedCount: values.length, createdLists };
   }
 
   async setDependency(
@@ -390,24 +529,7 @@ export class TaskService {
     userId: string,
     blockedByTaskId: string | null,
   ): Promise<Task> {
-    if (blockedByTaskId === null) {
-      return this.taskRepo.update(taskId, userId, { blockedByTaskId: null });
-    }
-
-    const task = await this.taskRepo.findById(taskId, userId);
-    if (!task) throw new Error("Task not found");
-
-    // Check for circular dependency: follow chain from blocker
-    let currentId: string | null = blockedByTaskId;
-    const visited = new Set<string>([taskId]);
-    while (currentId) {
-      if (visited.has(currentId)) throw new Error("Circular dependency");
-      visited.add(currentId);
-      const current = await this.taskRepo.findById(currentId, userId);
-      currentId = current?.blockedByTaskId ?? null;
-    }
-
-    return this.taskRepo.update(taskId, userId, { blockedByTaskId });
+    return this.update(taskId, userId, { blockedByTaskId });
   }
 
   async deleteMany(
@@ -415,8 +537,12 @@ export class TaskService {
     userId: string,
     options: { deleteFromCalendar?: boolean } = {},
   ): Promise<boolean> {
-    if (options.deleteFromCalendar) await this.deleteCalendarEvents(userId, ids);
-    await this.taskRepo.deleteMany(ids, userId);
+    const ownedIds = (await this.taskRepo.findByIds([...new Set(ids)], userId)).map((t) => t.id);
+    if (ownedIds.length === 0) return true;
+
+    if (options.deleteFromCalendar) await this.deleteCalendarEvents(userId, ownedIds);
+    await this.notifyOwnerDeleted(ownedIds);
+    await this.taskRepo.deleteMany(ownedIds, userId);
     return true;
   }
 
@@ -430,34 +556,110 @@ export class TaskService {
     }
   }
 
-  async updateMany(
-    ids: string[],
-    userId: string,
-    input: Partial<
-      Pick<
-        Task,
-        "listId" | "dueDate" | "dueDateEnd" | "reminderAt" | "recurrence" | "deviceContext"
-      >
-    >,
-  ): Promise<boolean> {
-    const data: Partial<Task> = {};
-    if (input.listId !== undefined) data.listId = input.listId;
-    if (input.dueDate !== undefined) {
-      data.dueDate = input.dueDate;
-      data.reminderAt = computeDefaultReminder(input.dueDate);
+  /**
+   * Tells people the tasks are shared with that the owner deleted them. Has to finish
+   * before the delete (the shares are deleted with the task); best effort — a failed
+   * notification must not prevent deleting the task.
+   */
+  private async notifyOwnerDeleted(ids: string[]): Promise<void> {
+    if (!this.taskSharingService) return;
+    for (const id of ids) {
+      await this.taskSharingService.notifyOwnerAction(id, "deleted").catch(logBackgroundFailure);
     }
-    if (input.dueDateEnd !== undefined) data.dueDateEnd = input.dueDateEnd;
-    if (input.recurrence !== undefined) data.recurrence = input.recurrence;
-    if (input.deviceContext !== undefined) data.deviceContext = input.deviceContext;
-    await this.taskRepo.updateMany(ids, userId, data);
+  }
+
+  /**
+   * Same rules as `update`, applied to each task: tasks that end up with the same change
+   * are written together, so the usual bulk edit is still one UPDATE.
+   */
+  async updateMany(ids: string[], userId: string, input: BulkTaskUpdateInput): Promise<boolean> {
+    const tasks = await this.taskRepo.findByIds([...new Set(ids)], userId);
+    if (tasks.length === 0) return true;
+
+    if (input.listId != null) await this.assertListOwned(input.listId, userId);
+
+    const today = await this.todayForRecurrence(userId, input);
+    const groups = new Map<string, { updates: Partial<Task>; tasks: Task[] }>();
+    for (const task of tasks) {
+      const updates = this.buildUpdates(task, input, today);
+      const key = JSON.stringify(updates);
+      const group = groups.get(key) ?? { updates, tasks: [] };
+      group.tasks.push(task);
+      groups.set(key, group);
+    }
+
+    const changed: { before: Task; after: Task; updates: Partial<Task> }[] = [];
+    for (const { updates, tasks: groupTasks } of groups.values()) {
+      if (Object.keys(updates).length === 0) continue;
+      await this.taskRepo.updateMany(
+        groupTasks.map((t) => t.id),
+        userId,
+        updates,
+      );
+      for (const task of groupTasks) {
+        changed.push({ before: task, after: { ...task, ...updates }, updates });
+      }
+    }
+
+    // One after another — a large selection mustn't flood the database or Google at once
+    const calendar = this.googleCalendarService;
+    const sharing = this.taskSharingService;
+    this.background(async () => {
+      for (const { before, after, updates } of changed) {
+        if (calendar && after.dueDate) {
+          await calendar.pushTask(userId, after).catch(logBackgroundFailure);
+        } else if (calendar && before.dueDate) {
+          await calendar.deleteTaskEvent(userId, after.id).catch(logBackgroundFailure);
+        }
+        if (sharing) {
+          await sharing.syncSharedFields(after.id, updates).catch(logBackgroundFailure);
+        }
+      }
+    });
+
     return true;
   }
 
+  /**
+   * Same rules as `toggleCompleted`: a recurring task moves to its next occurrence, the
+   * others are completed together in one UPDATE and then get the calendar and sharing
+   * follow-ups. Tasks already in the wanted state are left alone.
+   */
   async setManyCompleted(ids: string[], userId: string, isCompleted: boolean): Promise<boolean> {
-    await this.taskRepo.updateMany(ids, userId, {
-      isCompleted,
-      completedAt: isCompleted ? new Date() : null,
-    });
+    const tasks = (await this.taskRepo.findByIds([...new Set(ids)], userId)).filter(
+      (t) => t.isCompleted !== isCompleted,
+    );
+    if (tasks.length === 0) return true;
+
+    const recurring = isCompleted ? tasks.filter((t) => t.recurrence) : [];
+    const plain = isCompleted ? tasks.filter((t) => !t.recurrence) : tasks;
+
+    if (plain.length > 0) {
+      const change = { isCompleted, completedAt: isCompleted ? new Date() : null };
+      await this.taskRepo.updateMany(
+        plain.map((t) => t.id),
+        userId,
+        change,
+      );
+
+      const calendar = this.googleCalendarService;
+      this.background(async () => {
+        for (const task of plain) {
+          if (calendar && task.dueDate) {
+            await calendar.pushTask(userId, { ...task, ...change }).catch(logBackgroundFailure);
+          }
+          if (isCompleted) await this.runCompletionHooks(task.id, userId);
+        }
+      });
+    }
+
+    if (recurring.length > 0) {
+      const today = await this.localToday(userId);
+      for (const task of recurring) {
+        await this.completeRecurring(task, userId, today);
+      }
+    }
+
     return true;
   }
 
@@ -481,20 +683,21 @@ export class TaskService {
       sortOrder: (maxSort ?? -1) + 1,
     });
 
-    for (let i = 0; i < steps.length; i++) {
-      await this.taskRepo.create({
+    // The steps become tasks and the original task goes away in one transaction
+    await this.taskRepo.replaceWithTasks(
+      taskId,
+      userId,
+      steps.map((step, i) => ({
         userId,
         listId: newList.id,
-        title: steps[i].title,
+        title: step.title,
         notes: null,
         dueDate: null,
         dueDateEnd: null,
         reminderAt: null,
         sortOrder: i,
-      });
-    }
-
-    await this.taskRepo.delete(taskId, userId);
+      })),
+    );
 
     return newList;
   }
@@ -507,37 +710,27 @@ export class TaskService {
     const minSort = await this.taskRepo.findMinSortOrder(task.listId);
     const sortOrder = (minSort ?? 1) - 1;
 
-    const cloned = await this.taskRepo.create({
-      userId,
-      listId: task.listId,
-      title: task.title,
-      notes: task.notes,
-      dueDate: null,
-      dueDateEnd: null,
-      reminderAt: null,
-      recurrence: null,
-      locationId: task.locationId,
-      locationRadius: task.locationRadius,
-      deviceContext: task.deviceContext,
-      sortOrder,
-    });
-
     const steps = await this.stepRepo.findByTask(id);
-    for (const step of steps) {
-      await this.stepRepo.create({
-        taskId: cloned.id,
-        title: step.title,
-        sortOrder: step.sortOrder,
-      });
-    }
+    const tags = this.tagRepo ? await this.tagRepo.findByTask(id) : [];
 
-    if (this.tagRepo) {
-      const tags = await this.tagRepo.findByTask(id);
-      for (const tag of tags) {
-        await this.tagRepo.addToTask(cloned.id, tag.id);
-      }
-    }
-
-    return cloned;
+    // The copy, its steps and its tags are written in one transaction
+    return this.taskRepo.createWithStepsAndTags(
+      {
+        userId,
+        listId: task.listId,
+        title: task.title,
+        notes: task.notes,
+        dueDate: null,
+        dueDateEnd: null,
+        reminderAt: null,
+        recurrence: null,
+        locationId: task.locationId,
+        locationRadius: task.locationRadius,
+        deviceContext: task.deviceContext,
+        sortOrder,
+      },
+      steps.map((step) => ({ title: step.title, sortOrder: step.sortOrder })),
+      tags.map((tag) => tag.id),
+    );
   }
 }

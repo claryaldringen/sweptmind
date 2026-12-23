@@ -2,8 +2,13 @@ import { eq, and, or, not, isNotNull, asc, desc, inArray, count, ilike, sql } fr
 import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "@/server/db";
 import * as schema from "@/server/db/schema";
-import type { Task } from "@/domain/entities/task";
-import type { ITaskRepository, PaginationOpts } from "@/domain/repositories/task.repository";
+import type { Task, ReorderItem } from "@/domain/entities/task";
+import type {
+  ITaskRepository,
+  ITaskBatchRepository,
+  NewTaskValues,
+  PaginationOpts,
+} from "@/domain/repositories/task.repository";
 import { isFutureTask } from "@/domain/services/task-visibility";
 
 /**
@@ -18,7 +23,26 @@ function withNotificationReset(data: Partial<Task>) {
   };
 }
 
-export class DrizzleTaskRepository implements ITaskRepository {
+const INSERT_CHUNK_SIZE = 500;
+
+/** Escapes LIKE wildcards so that user input only ever matches literally. */
+export function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
+
+/**
+ * One UPDATE for any number of rows: the new sort orders come in as a VALUES list joined
+ * to the table, and the user filter keeps other users' rows out of reach.
+ */
+export function buildSortOrderUpdate(userId: string, items: ReorderItem[]) {
+  const rows = sql.join(
+    items.map((item) => sql`(${item.id}::text, ${item.sortOrder}::integer)`),
+    sql`, `,
+  );
+  return sql`UPDATE ${schema.tasks} SET "sort_order" = v.sort_order FROM (VALUES ${rows}) AS v(id, sort_order) WHERE ${schema.tasks.id} = v.id AND ${schema.tasks.userId} = ${userId}`;
+}
+
+export class DrizzleTaskRepository implements ITaskRepository, ITaskBatchRepository {
   constructor(private readonly db: Database) {}
 
   async findById(id: string, userId: string): Promise<Task | undefined> {
@@ -90,11 +114,17 @@ export class DrizzleTaskRepository implements ITaskRepository {
       .where(and(eq(schema.tasks.id, id), eq(schema.tasks.userId, userId)));
   }
 
-  async countActiveByList(listId: string): Promise<number> {
+  async countActiveByList(listId: string, userId?: string): Promise<number> {
     const [row] = await this.db
       .select({ count: count() })
       .from(schema.tasks)
-      .where(and(eq(schema.tasks.listId, listId), eq(schema.tasks.isCompleted, false)));
+      .where(
+        and(
+          eq(schema.tasks.listId, listId),
+          eq(schema.tasks.isCompleted, false),
+          userId !== undefined ? eq(schema.tasks.userId, userId) : undefined,
+        ),
+      );
     return row?.count ?? 0;
   }
 
@@ -103,12 +133,18 @@ export class DrizzleTaskRepository implements ITaskRepository {
     return counts.get(listId) ?? 0;
   }
 
-  async countActiveByListIds(listIds: string[]): Promise<Map<string, number>> {
+  async countActiveByListIds(listIds: string[], userId?: string): Promise<Map<string, number>> {
     if (listIds.length === 0) return new Map();
     const rows = await this.db
       .select({ listId: schema.tasks.listId, count: count() })
       .from(schema.tasks)
-      .where(and(inArray(schema.tasks.listId, listIds), eq(schema.tasks.isCompleted, false)))
+      .where(
+        and(
+          inArray(schema.tasks.listId, listIds),
+          eq(schema.tasks.isCompleted, false),
+          userId !== undefined ? eq(schema.tasks.userId, userId) : undefined,
+        ),
+      )
       .groupBy(schema.tasks.listId);
     const map = new Map<string, number>();
     for (const id of listIds) map.set(id, 0);
@@ -376,6 +412,56 @@ export class DrizzleTaskRepository implements ITaskRepository {
       .where(and(inArray(schema.tasks.id, ids), eq(schema.tasks.userId, userId)));
   }
 
+  async findByIds(ids: string[], userId: string): Promise<Task[]> {
+    if (ids.length === 0) return [];
+    return this.db.query.tasks.findMany({
+      where: and(inArray(schema.tasks.id, ids), eq(schema.tasks.userId, userId)),
+    });
+  }
+
+  async createMany(values: NewTaskValues[]): Promise<void> {
+    if (values.length === 0) return;
+    // Chunked to stay under the bind parameter limit, in one transaction — all or nothing
+    await this.db.transaction(async (tx) => {
+      for (let i = 0; i < values.length; i += INSERT_CHUNK_SIZE) {
+        await tx.insert(schema.tasks).values(values.slice(i, i + INSERT_CHUNK_SIZE));
+      }
+    });
+  }
+
+  async createWithStepsAndTags(
+    values: NewTaskValues,
+    steps: { title: string; sortOrder: number }[],
+    tagIds: string[],
+  ): Promise<Task> {
+    return this.db.transaction(async (tx) => {
+      const [task] = await tx.insert(schema.tasks).values(values).returning();
+      if (steps.length > 0) {
+        await tx.insert(schema.steps).values(steps.map((step) => ({ ...step, taskId: task.id })));
+      }
+      if (tagIds.length > 0) {
+        await tx
+          .insert(schema.taskTags)
+          .values(tagIds.map((tagId) => ({ taskId: task.id, tagId })));
+      }
+      return task;
+    });
+  }
+
+  async replaceWithTasks(taskId: string, userId: string, values: NewTaskValues[]): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      if (values.length > 0) await tx.insert(schema.tasks).values(values);
+      await tx
+        .delete(schema.tasks)
+        .where(and(eq(schema.tasks.id, taskId), eq(schema.tasks.userId, userId)));
+    });
+  }
+
+  async updateSortOrders(userId: string, items: ReorderItem[]): Promise<void> {
+    if (items.length === 0) return;
+    await this.db.execute(buildSortOrderUpdate(userId, items));
+  }
+
   async findByIdUnchecked(id: string): Promise<Task | undefined> {
     return this.db.query.tasks.findFirst({
       where: eq(schema.tasks.id, id),
@@ -396,7 +482,7 @@ export class DrizzleTaskRepository implements ITaskRepository {
       where: and(
         eq(schema.tasks.userId, userId),
         eq(schema.tasks.isCompleted, false),
-        ilike(schema.tasks.title, `%${query}%`),
+        ilike(schema.tasks.title, `%${escapeLikePattern(query)}%`),
       ),
       orderBy: asc(schema.tasks.sortOrder),
       limit: 20,

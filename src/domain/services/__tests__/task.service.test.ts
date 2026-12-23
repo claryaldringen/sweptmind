@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { TaskService } from "../task.service";
-import type { ITaskRepository } from "../../repositories/task.repository";
+import type { ITaskRepository, ITaskBatchRepository } from "../../repositories/task.repository";
+import type { ILocationRepository } from "../../repositories/location.repository";
 import type { IListRepository } from "../../repositories/list.repository";
 import type { IStepRepository } from "../../repositories/step.repository";
 import type { Task, Step } from "../../entities/task";
@@ -60,7 +61,7 @@ function makeList(overrides: Partial<List> = {}): List {
 function makeListRepo(overrides: Partial<IListRepository> = {}): IListRepository {
   return {
     findDefault: vi.fn().mockResolvedValue(undefined),
-    findById: vi.fn(),
+    findById: vi.fn().mockImplementation(async (id: string) => makeList({ id })),
     findByIds: vi.fn().mockResolvedValue([]),
     findByUser: vi.fn().mockResolvedValue([]),
     findByGroup: vi.fn().mockResolvedValue([]),
@@ -102,9 +103,18 @@ function makeStepRepo(overrides: Partial<IStepRepository> = {}): IStepRepository
   };
 }
 
-function makeRepo(overrides: Partial<ITaskRepository> = {}): ITaskRepository {
+type TaskRepo = ITaskRepository & ITaskBatchRepository;
+
+function makeRepo(overrides: Partial<TaskRepo> = {}): TaskRepo {
   return {
-    findById: vi.fn(),
+    findByIds: vi
+      .fn()
+      .mockImplementation(async (ids: string[]) => ids.map((id) => makeTask({ id }))),
+    createMany: vi.fn().mockResolvedValue(undefined),
+    createWithStepsAndTags: vi.fn(),
+    replaceWithTasks: vi.fn().mockResolvedValue(undefined),
+    updateSortOrders: vi.fn().mockResolvedValue(undefined),
+    findById: vi.fn().mockImplementation(async (id: string) => makeTask({ id })),
     findByList: vi.fn().mockResolvedValue([]),
 
     findPlanned: vi.fn().mockResolvedValue([]),
@@ -137,12 +147,12 @@ function makeRepo(overrides: Partial<ITaskRepository> = {}): ITaskRepository {
 }
 
 describe("TaskService", () => {
-  let repo: ITaskRepository;
+  let repo: TaskRepo;
   let service: TaskService;
 
   beforeEach(() => {
     repo = makeRepo();
-    service = new TaskService(repo);
+    service = new TaskService(repo, makeListRepo());
   });
 
   describe("create", () => {
@@ -458,7 +468,7 @@ describe("TaskService", () => {
   });
 
   describe("reorder", () => {
-    it("aktualizuje sortOrder pro každou položku", async () => {
+    it("předá všechna pořadí repozitáři s id uživatele", async () => {
       const items = [
         { id: "a", sortOrder: 0 },
         { id: "b", sortOrder: 1 },
@@ -466,9 +476,7 @@ describe("TaskService", () => {
 
       await service.reorder("user-1", items);
 
-      expect(repo.updateSortOrder).toHaveBeenCalledTimes(2);
-      expect(repo.updateSortOrder).toHaveBeenCalledWith("a", "user-1", 0);
-      expect(repo.updateSortOrder).toHaveBeenCalledWith("b", "user-1", 1);
+      expect(repo.updateSortOrders).toHaveBeenCalledWith("user-1", items);
     });
   });
 
@@ -634,13 +642,9 @@ describe("TaskService", () => {
         makeList({ id: "default-list", name: "Tasks", isDefault: true }),
       ]);
       vi.mocked(repo.findMinSortOrder).mockResolvedValue(undefined);
-      vi.mocked(repo.create).mockImplementation(async (values) =>
-        makeTask({ id: `imported-${Math.random()}`, ...values }),
-      );
-      vi.mocked(repo.update).mockImplementation(async (_id, _userId, data) =>
-        makeTask({ ...data }),
-      );
     });
+
+    const importedValues = () => vi.mocked(repo.createMany).mock.calls[0][0];
 
     it("importuje do existujícího seznamu (case-insensitive match)", async () => {
       vi.mocked(listRepo.findByUser).mockResolvedValue([
@@ -657,8 +661,7 @@ describe("TaskService", () => {
       expect(result.createdLists).toEqual([]);
       expect(listRepo.create).not.toHaveBeenCalled();
       // Both tasks should be created with the Work list ID
-      expect(repo.create).toHaveBeenCalledTimes(2);
-      expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ listId: "work-list" }));
+      expect(importedValues().map((v) => v.listId)).toEqual(["work-list", "work-list"]);
     });
 
     it("vytvoří nový seznam když žádný neexistuje", async () => {
@@ -676,7 +679,7 @@ describe("TaskService", () => {
       expect(listRepo.create).toHaveBeenCalledWith(
         expect.objectContaining({ userId: "user-1", name: "Shopping", sortOrder: 1 }),
       );
-      expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ listId: "new-list" }));
+      expect(importedValues()).toEqual([expect.objectContaining({ listId: "new-list" })]);
     });
 
     it("přeskočí úkoly s prázdným title", async () => {
@@ -687,8 +690,7 @@ describe("TaskService", () => {
       ]);
 
       expect(result.importedCount).toBe(1);
-      expect(repo.create).toHaveBeenCalledTimes(1);
-      expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ title: "Valid task" }));
+      expect(importedValues()).toEqual([expect.objectContaining({ title: "Valid task" })]);
     });
 
     it("importuje dokončené úkoly se správným isCompleted", async () => {
@@ -697,16 +699,11 @@ describe("TaskService", () => {
       ]);
 
       expect(result.importedCount).toBe(1);
-      expect(repo.create).toHaveBeenCalledTimes(1);
-      // After create, update should be called to mark as completed
-      expect(repo.update).toHaveBeenCalledWith(
-        expect.any(String),
-        "user-1",
-        expect.objectContaining({
-          isCompleted: true,
-          completedAt: expect.any(Date),
-        }),
-      );
+      // Completed already when inserted — no follow-up update
+      expect(importedValues()).toEqual([
+        expect.objectContaining({ isCompleted: true, completedAt: expect.any(Date) }),
+      ]);
+      expect(repo.update).not.toHaveBeenCalled();
     });
 
     it("vyhodí chybu když výchozí seznam neexistuje", async () => {
@@ -896,9 +893,6 @@ describe("TaskService", () => {
       vi.mocked(stepRepo.findByTask).mockResolvedValue(steps);
       vi.mocked(listRepo.findMaxSortOrder).mockResolvedValue(2);
       vi.mocked(listRepo.create).mockResolvedValue(newList);
-      vi.mocked(repo.create).mockImplementation(async (values) =>
-        makeTask({ id: `new-${Math.random()}`, ...values }),
-      );
 
       const result = await service.convertToList("task-1", "user-1");
 
@@ -907,14 +901,14 @@ describe("TaskService", () => {
       expect(listRepo.create).toHaveBeenCalledWith(
         expect.objectContaining({ userId: "user-1", name: "My Task", sortOrder: 3 }),
       );
-      expect(repo.create).toHaveBeenCalledTimes(2);
-      expect(repo.create).toHaveBeenCalledWith(
+      // Steps become tasks and the original is deleted in one repository call (transaction)
+      expect(repo.replaceWithTasks).toHaveBeenCalledTimes(1);
+      expect(repo.replaceWithTasks).toHaveBeenCalledWith("task-1", "user-1", [
         expect.objectContaining({ listId: "new-list", title: "Step A", sortOrder: 0 }),
-      );
-      expect(repo.create).toHaveBeenCalledWith(
         expect.objectContaining({ listId: "new-list", title: "Step B", sortOrder: 1 }),
-      );
-      expect(repo.delete).toHaveBeenCalledWith("task-1", "user-1");
+      ]);
+      expect(repo.create).not.toHaveBeenCalled();
+      expect(repo.delete).not.toHaveBeenCalled();
       expect(result).toEqual(newList);
     });
 
@@ -1221,6 +1215,9 @@ describe("TaskService", () => {
 
     it("označí více úkolů jako nedokončené", async () => {
       vi.mocked(repo.updateMany).mockResolvedValue(undefined);
+      vi.mocked(repo.findByIds).mockResolvedValue([
+        makeTask({ isCompleted: true, completedAt: new Date("2026-01-01") }),
+      ]);
 
       await service.setManyCompleted(["task-1"], "user-1", false);
 
@@ -1236,7 +1233,7 @@ describe("TaskService", () => {
   });
 
   describe("clone", () => {
-    let taskRepo: ITaskRepository;
+    let taskRepo: TaskRepo;
     let stepRepo: IStepRepository;
 
     beforeEach(() => {
@@ -1265,7 +1262,7 @@ describe("TaskService", () => {
       vi.mocked(taskRepo.findById).mockResolvedValue(original);
       vi.mocked(stepRepo.findByTask).mockResolvedValue([]);
       vi.mocked(taskRepo.findMinSortOrder).mockResolvedValue(5);
-      vi.mocked(taskRepo.create).mockImplementation(async (data) => ({
+      vi.mocked(taskRepo.createWithStepsAndTags).mockImplementation(async (data) => ({
         ...makeTask({}),
         ...data,
         id: data.id ?? "new-id",
@@ -1275,7 +1272,7 @@ describe("TaskService", () => {
 
       const cloned = await service.clone("original-1", "user-1");
 
-      expect(taskRepo.create).toHaveBeenCalledWith(
+      expect(taskRepo.createWithStepsAndTags).toHaveBeenCalledWith(
         expect.objectContaining({
           userId: "user-1",
           listId: "list-1",
@@ -1289,6 +1286,8 @@ describe("TaskService", () => {
           reminderAt: null,
           sortOrder: 4,
         }),
+        [],
+        [],
       );
       expect(cloned.dueDate).toBeNull();
       expect(cloned.isCompleted).toBe(false);
@@ -1299,7 +1298,7 @@ describe("TaskService", () => {
     it("copies steps with isCompleted=false", async () => {
       vi.mocked(taskRepo.findById).mockResolvedValue(makeTask({ id: "t1" }));
       vi.mocked(taskRepo.findMinSortOrder).mockResolvedValue(0);
-      vi.mocked(taskRepo.create).mockImplementation(async (data) => ({
+      vi.mocked(taskRepo.createWithStepsAndTags).mockImplementation(async (data) => ({
         ...makeTask({}),
         ...data,
         id: data.id ?? "new-id",
@@ -1324,22 +1323,19 @@ describe("TaskService", () => {
           createdAt: new Date(),
         },
       ]);
-      vi.mocked(stepRepo.create).mockImplementation(async (data) => ({
-        id: "new-step",
-        ...data,
-        isCompleted: false,
-        createdAt: new Date(),
-      }));
 
       await service.clone("t1", "user-1");
 
-      expect(stepRepo.create).toHaveBeenCalledTimes(2);
-      expect(stepRepo.create).toHaveBeenCalledWith(
-        expect.objectContaining({ title: "Step A", sortOrder: 0 }),
+      // Only title and order are copied — the copy's steps start unchecked
+      expect(taskRepo.createWithStepsAndTags).toHaveBeenCalledWith(
+        expect.anything(),
+        [
+          { title: "Step A", sortOrder: 0 },
+          { title: "Step B", sortOrder: 1 },
+        ],
+        [],
       );
-      expect(stepRepo.create).toHaveBeenCalledWith(
-        expect.objectContaining({ title: "Step B", sortOrder: 1 }),
-      );
+      expect(stepRepo.create).not.toHaveBeenCalled();
     });
 
     it("throws when task not found", async () => {
@@ -1391,7 +1387,7 @@ describe("TaskService", () => {
 
       vi.mocked(taskRepo.findById).mockResolvedValue(makeTask({ id: "t1" }));
       vi.mocked(taskRepo.findMinSortOrder).mockResolvedValue(0);
-      vi.mocked(taskRepo.create).mockImplementation(async (data) => ({
+      vi.mocked(taskRepo.createWithStepsAndTags).mockImplementation(async (data) => ({
         ...makeTask({}),
         ...data,
         id: "cloned-id",
@@ -1403,9 +1399,626 @@ describe("TaskService", () => {
       await serviceWithTags.clone("t1", "user-1");
 
       expect(tagRepo.findByTask).toHaveBeenCalledWith("t1");
-      expect(tagRepo.addToTask).toHaveBeenCalledTimes(2);
-      expect(tagRepo.addToTask).toHaveBeenCalledWith("cloned-id", "tag-1");
-      expect(tagRepo.addToTask).toHaveBeenCalledWith("cloned-id", "tag-2");
+      expect(taskRepo.createWithStepsAndTags).toHaveBeenCalledWith(
+        expect.anything(),
+        [],
+        ["tag-1", "tag-2"],
+      );
+      expect(tagRepo.addToTask).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("oprávnění k odkazovaným záznamům", () => {
+    let listRepo: IListRepository;
+    let locationRepo: Pick<ILocationRepository, "findById">;
+
+    beforeEach(() => {
+      listRepo = makeListRepo({
+        findById: vi
+          .fn()
+          .mockImplementation(async (id: string) =>
+            id === "foreign-list" ? undefined : makeList({ id }),
+          ),
+      });
+      locationRepo = {
+        findById: vi.fn().mockImplementation(async (id: string) =>
+          id === "foreign-loc"
+            ? undefined
+            : {
+                id,
+                userId: "user-1",
+                name: "Doma",
+                latitude: 0,
+                longitude: 0,
+                radius: 1,
+                address: null,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+              },
+        ),
+      };
+      service = new TaskService(
+        repo,
+        listRepo,
+        null,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        locationRepo,
+      );
+      vi.mocked(repo.create).mockImplementation(async (values) => makeTask(values));
+      vi.mocked(repo.update).mockImplementation(async (id, _u, data) => makeTask({ id, ...data }));
+    });
+
+    it("create odmítne cizí seznam", async () => {
+      await expect(
+        service.create("user-1", { listId: "foreign-list", title: "x" }),
+      ).rejects.toThrow("List not found");
+      expect(listRepo.findById).toHaveBeenCalledWith("foreign-list", "user-1");
+      expect(repo.create).not.toHaveBeenCalled();
+    });
+
+    it("create odmítne cizí místo", async () => {
+      await expect(
+        service.create("user-1", { listId: "list-1", title: "x", locationId: "foreign-loc" }),
+      ).rejects.toThrow("Location not found");
+      expect(repo.create).not.toHaveBeenCalled();
+    });
+
+    it("create s vlastním seznamem a místem projde", async () => {
+      await service.create("user-1", { listId: "list-1", title: "x", locationId: "loc-1" });
+      expect(repo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ listId: "list-1", locationId: "loc-1" }),
+      );
+    });
+
+    it("update odmítne cizí seznam i místo", async () => {
+      await expect(service.update("task-1", "user-1", { listId: "foreign-list" })).rejects.toThrow(
+        "List not found",
+      );
+      await expect(
+        service.update("task-1", "user-1", { locationId: "foreign-loc" }),
+      ).rejects.toThrow("Location not found");
+      expect(repo.update).not.toHaveBeenCalled();
+    });
+
+    it("updateMany odmítne cizí seznam", async () => {
+      await expect(
+        service.updateMany(["a", "b"], "user-1", { listId: "foreign-list" }),
+      ).rejects.toThrow("List not found");
+      expect(repo.updateMany).not.toHaveBeenCalled();
+    });
+
+    it("update uloží pravidlo dokončení sdíleného úkolu", async () => {
+      await service.update("task-1", "user-1", {
+        shareCompletionMode: "all",
+        shareCompletionAction: "move",
+        shareCompletionListId: "list-2",
+      });
+
+      expect(listRepo.findById).toHaveBeenCalledWith("list-2", "user-1");
+      expect(repo.update).toHaveBeenCalledWith("task-1", "user-1", {
+        shareCompletionMode: "all",
+        shareCompletionAction: "move",
+        shareCompletionListId: "list-2",
+      });
+    });
+
+    it("update umí pravidlo dokončení zrušit", async () => {
+      await service.update("task-1", "user-1", {
+        shareCompletionMode: null,
+        shareCompletionAction: null,
+        shareCompletionListId: null,
+      });
+
+      expect(repo.update).toHaveBeenCalledWith("task-1", "user-1", {
+        shareCompletionMode: null,
+        shareCompletionAction: null,
+        shareCompletionListId: null,
+      });
+    });
+
+    it("update odmítne cizí seznam v pravidle dokončení", async () => {
+      await expect(
+        service.update("task-1", "user-1", { shareCompletionListId: "foreign-list" }),
+      ).rejects.toThrow("List not found");
+      expect(repo.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("update – neexistující úkol a závislosti", () => {
+    beforeEach(() => {
+      vi.mocked(repo.update).mockImplementation(async (id, _u, data) => makeTask({ id, ...data }));
+    });
+
+    it("neznámé id vyhodí Task not found", async () => {
+      vi.mocked(repo.findById).mockResolvedValue(undefined);
+
+      await expect(service.update("nope", "user-1", { title: "x" })).rejects.toThrow(
+        "Task not found",
+      );
+      expect(repo.update).not.toHaveBeenCalled();
+    });
+
+    it("odmítne kruhovou závislost (A čeká na B, B čeká na A)", async () => {
+      vi.mocked(repo.findById).mockImplementation(async (id: string) =>
+        id === "b" ? makeTask({ id: "b", blockedByTaskId: "a" }) : makeTask({ id }),
+      );
+
+      await expect(service.update("a", "user-1", { blockedByTaskId: "b" })).rejects.toThrow(
+        "Circular dependency",
+      );
+      expect(repo.update).not.toHaveBeenCalled();
+    });
+
+    it("odmítne závislost úkolu na sobě samém", async () => {
+      await expect(service.update("a", "user-1", { blockedByTaskId: "a" })).rejects.toThrow(
+        "Circular dependency",
+      );
+    });
+
+    it("odmítne závislost na cizím nebo neexistujícím úkolu", async () => {
+      vi.mocked(repo.findById).mockImplementation(async (id: string) =>
+        id === "foreign" ? undefined : makeTask({ id }),
+      );
+
+      await expect(service.update("a", "user-1", { blockedByTaskId: "foreign" })).rejects.toThrow(
+        "Blocking task not found",
+      );
+      expect(repo.update).not.toHaveBeenCalled();
+    });
+
+    it("platnou závislost uloží a umí ji zrušit", async () => {
+      await service.update("a", "user-1", { blockedByTaskId: "b" });
+      expect(repo.update).toHaveBeenCalledWith("a", "user-1", { blockedByTaskId: "b" });
+
+      await service.update("a", "user-1", { blockedByTaskId: null });
+      expect(repo.update).toHaveBeenLastCalledWith("a", "user-1", { blockedByTaskId: null });
+    });
+  });
+
+  describe("rozsah termínu – konec nesmí být před začátkem", () => {
+    beforeEach(() => {
+      vi.mocked(repo.update).mockImplementation(async (id, _u, data) => makeTask({ id, ...data }));
+    });
+
+    it("posun začátku za konec posune i konec (celé dny)", async () => {
+      vi.mocked(repo.findById).mockResolvedValue(
+        makeTask({ dueDate: "2026-12-20", dueDateEnd: "2026-12-22" }),
+      );
+
+      await service.update("task-1", "user-1", { dueDate: "2026-12-28" });
+
+      expect(repo.update).toHaveBeenCalledWith(
+        "task-1",
+        "user-1",
+        expect.objectContaining({ dueDate: "2026-12-28", dueDateEnd: "2026-12-30" }),
+      );
+    });
+
+    it("posun času začátku za konec zachová délku v minutách", async () => {
+      vi.mocked(repo.findById).mockResolvedValue(
+        makeTask({ dueDate: "2026-12-23T09:00", dueDateEnd: "2026-12-23T10:30" }),
+      );
+
+      await service.update("task-1", "user-1", { dueDate: "2026-12-23T23:00" });
+
+      expect(repo.update).toHaveBeenCalledWith(
+        "task-1",
+        "user-1",
+        expect.objectContaining({
+          dueDate: "2026-12-23T23:00",
+          dueDateEnd: "2026-12-24T00:30",
+        }),
+      );
+    });
+
+    it("posun začátku, který zůstane před koncem, konec nemění", async () => {
+      vi.mocked(repo.findById).mockResolvedValue(
+        makeTask({ dueDate: "2026-12-20", dueDateEnd: "2026-12-25" }),
+      );
+
+      await service.update("task-1", "user-1", { dueDate: "2026-12-22" });
+
+      const data = vi.mocked(repo.update).mock.calls[0][2];
+      expect(data).not.toHaveProperty("dueDateEnd");
+    });
+
+    it("výslovně zadaný konec před začátkem odmítne", async () => {
+      vi.mocked(repo.findById).mockResolvedValue(makeTask({ dueDate: "2026-12-20" }));
+
+      await expect(
+        service.update("task-1", "user-1", { dueDateEnd: "2026-12-19" }),
+      ).rejects.toThrow("Due date end is before its start");
+      await expect(
+        service.update("task-1", "user-1", { dueDate: "2026-12-25", dueDateEnd: "2026-12-24" }),
+      ).rejects.toThrow("Due date end is before its start");
+      expect(repo.update).not.toHaveBeenCalled();
+    });
+
+    it("konec bez času ve stejný den jako začátek s časem je platný", async () => {
+      vi.mocked(repo.findById).mockResolvedValue(makeTask({ dueDate: "2026-12-20T15:00" }));
+
+      await service.update("task-1", "user-1", { dueDateEnd: "2026-12-20" });
+
+      expect(repo.update).toHaveBeenCalledWith("task-1", "user-1", { dueDateEnd: "2026-12-20" });
+    });
+  });
+
+  describe("dokončení opakovaného úkolu – další výskyt", () => {
+    let stepRepo: IStepRepository;
+    let sharing: TaskSharingService;
+
+    beforeEach(() => {
+      vi.useFakeTimers({ now: new Date("2026-12-23T10:00:00Z"), toFake: ["Date"] });
+      stepRepo = makeStepRepo();
+      sharing = {
+        syncSharedFields: vi.fn().mockResolvedValue(undefined),
+        notifyOwnerAction: vi.fn().mockResolvedValue(undefined),
+        evaluateCompletionRule: vi.fn().mockResolvedValue(undefined),
+      } as unknown as TaskSharingService;
+      service = new TaskService(repo, makeListRepo(), stepRepo, undefined, sharing);
+      vi.mocked(repo.update).mockImplementation(async (id, _u, data) => makeTask({ id, ...data }));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("rozsah v rámci jednoho dne se posune celý (konec nezůstane na starém dni)", async () => {
+      vi.mocked(repo.findById).mockResolvedValue(
+        makeTask({
+          dueDate: "2026-12-23T09:00",
+          dueDateEnd: "2026-12-23T10:00",
+          recurrence: "DAILY",
+        }),
+      );
+
+      await service.toggleCompleted("task-1", "user-1");
+
+      expect(repo.update).toHaveBeenCalledWith(
+        "task-1",
+        "user-1",
+        expect.objectContaining({
+          dueDate: "2026-12-24T09:00",
+          dueDateEnd: "2026-12-24T10:00",
+        }),
+      );
+    });
+
+    it("zmeškaný výskyt posune i konec rozsahu v rámci jednoho dne", async () => {
+      vi.mocked(repo.findById).mockResolvedValue(
+        makeTask({
+          dueDate: "2026-12-20T09:00",
+          dueDateEnd: "2026-12-20T10:00",
+          recurrence: "DAILY",
+          skipMissedRecurrence: true,
+        }),
+      );
+
+      await service.skipMissedOccurrence("task-1", "user-1", "2026-12-23");
+
+      expect(repo.update).toHaveBeenCalledWith(
+        "task-1",
+        "user-1",
+        expect.objectContaining({
+          dueDate: "2026-12-23T09:00",
+          dueDateEnd: "2026-12-23T10:00",
+        }),
+      );
+    });
+
+    it("odškrtne kroky pro další výskyt", async () => {
+      vi.mocked(repo.findById).mockResolvedValue(
+        makeTask({ dueDate: "2026-12-23", recurrence: "DAILY" }),
+      );
+      vi.mocked(stepRepo.findByTask).mockResolvedValue([
+        makeStep({ id: "s1", isCompleted: true }),
+        makeStep({ id: "s2", isCompleted: false }),
+        makeStep({ id: "s3", isCompleted: true }),
+      ]);
+
+      await service.toggleCompleted("task-1", "user-1");
+
+      expect(stepRepo.update).toHaveBeenCalledTimes(2);
+      expect(stepRepo.update).toHaveBeenCalledWith("s1", { isCompleted: false });
+      expect(stepRepo.update).toHaveBeenCalledWith("s3", { isCompleted: false });
+    });
+
+    it("zachová ručně nastavené připomenutí ve stejném odstupu od termínu", async () => {
+      vi.mocked(repo.findById).mockResolvedValue(
+        makeTask({ dueDate: "2026-12-23", reminderAt: "2026-12-20", recurrence: "WEEKLY:3" }),
+      );
+
+      await service.toggleCompleted("task-1", "user-1");
+
+      expect(repo.update).toHaveBeenCalledWith(
+        "task-1",
+        "user-1",
+        expect.objectContaining({ dueDate: "2026-12-30", reminderAt: "2026-12-27" }),
+      );
+    });
+
+    it("zmeškaný výskyt zachová odstup připomenutí", async () => {
+      vi.mocked(repo.findById).mockResolvedValue(
+        makeTask({
+          dueDate: "2026-12-16",
+          reminderAt: "2026-12-14",
+          recurrence: "WEEKLY:3",
+          skipMissedRecurrence: true,
+        }),
+      );
+
+      await service.skipMissedOccurrence("task-1", "user-1", "2026-12-23");
+
+      expect(repo.update).toHaveBeenCalledWith(
+        "task-1",
+        "user-1",
+        expect.objectContaining({ dueDate: "2026-12-23", reminderAt: "2026-12-21" }),
+      );
+    });
+
+    it("posun termínu sesynchronizuje sdílenou kopii", async () => {
+      vi.mocked(repo.findById).mockResolvedValue(
+        makeTask({ dueDate: "2026-12-23", recurrence: "DAILY" }),
+      );
+
+      await service.toggleCompleted("task-1", "user-1");
+
+      expect(sharing.syncSharedFields).toHaveBeenCalledWith(
+        "task-1",
+        expect.objectContaining({ dueDate: "2026-12-24" }),
+      );
+    });
+
+    it("přeřazení zmeškaného výskytu sesynchronizuje sdílenou kopii", async () => {
+      vi.mocked(repo.findById).mockResolvedValue(
+        makeTask({ dueDate: "2026-12-20", recurrence: "DAILY", skipMissedRecurrence: true }),
+      );
+
+      await service.skipMissedOccurrence("task-1", "user-1", "2026-12-23");
+
+      expect(sharing.syncSharedFields).toHaveBeenCalledWith(
+        "task-1",
+        expect.objectContaining({ dueDate: "2026-12-23" }),
+      );
+    });
+
+    it("uvolní úkoly, které na opakovaný úkol čekaly", async () => {
+      vi.mocked(repo.findById).mockResolvedValue(
+        makeTask({ dueDate: "2026-12-23", recurrence: "DAILY" }),
+      );
+      vi.mocked(repo.findDependentTaskIds).mockResolvedValue(["dep-1", "dep-2"]);
+
+      await service.toggleCompleted("task-1", "user-1");
+
+      expect(repo.findDependentTaskIds).toHaveBeenCalledWith("task-1");
+      expect(repo.updateMany).toHaveBeenCalledWith(["dep-1", "dep-2"], "user-1", {
+        blockedByTaskId: null,
+      });
+    });
+  });
+
+  describe("hromadné operace jdou stejnou cestou jako jednotlivé", () => {
+    const gcal = {
+      pushTask: vi.fn<(userId: string, task: Task) => Promise<void>>(),
+      deleteTaskEvent: vi.fn<(userId: string, taskId: string) => Promise<void>>(),
+    };
+    let sharing: TaskSharingService;
+    let calls: string[];
+
+    beforeEach(() => {
+      vi.useFakeTimers({ now: new Date("2026-12-23T10:00:00Z"), toFake: ["Date"] });
+      calls = [];
+      gcal.pushTask.mockReset().mockResolvedValue(undefined);
+      gcal.deleteTaskEvent.mockReset().mockImplementation(async (_u, id) => {
+        calls.push(`event:${id}`);
+      });
+      sharing = {
+        syncSharedFields: vi.fn().mockResolvedValue(undefined),
+        notifyOwnerAction: vi.fn().mockImplementation(async (id: string, action: string) => {
+          calls.push(`notify:${action}:${id}`);
+        }),
+        evaluateCompletionRule: vi.fn().mockResolvedValue(undefined),
+      } as unknown as TaskSharingService;
+      service = new TaskService(repo, makeListRepo(), makeStepRepo(), gcal, sharing);
+      vi.mocked(repo.update).mockImplementation(async (id, _u, data) => makeTask({ id, ...data }));
+      vi.mocked(repo.delete).mockImplementation(async (id: string) => {
+        calls.push(`task:${id}`);
+      });
+      vi.mocked(repo.deleteMany).mockImplementation(async (ids: string[]) => {
+        calls.push(`tasks:${ids.join(",")}`);
+      });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("hromadné dokončení opakovaný úkol posune na další výskyt, neukončí ho", async () => {
+      vi.mocked(repo.findByIds).mockResolvedValue([
+        makeTask({ id: "plain", dueDate: "2026-12-23" }),
+        makeTask({ id: "rec", dueDate: "2026-12-23", recurrence: "DAILY" }),
+      ]);
+
+      await service.setManyCompleted(["plain", "rec"], "user-1", true);
+
+      expect(repo.updateMany).toHaveBeenCalledWith(["plain"], "user-1", {
+        isCompleted: true,
+        completedAt: expect.any(Date),
+      });
+      expect(repo.update).toHaveBeenCalledWith(
+        "rec",
+        "user-1",
+        expect.objectContaining({ isCompleted: false, dueDate: "2026-12-24" }),
+      );
+    });
+
+    it("hromadné dokončení spustí kalendář i sdílení pro každý úkol", async () => {
+      vi.mocked(repo.findByIds).mockResolvedValue([
+        makeTask({ id: "a", dueDate: "2026-12-23" }),
+        makeTask({ id: "b" }),
+      ]);
+
+      await service.setManyCompleted(["a", "b"], "user-1", true);
+
+      await vi.waitFor(() => {
+        expect(sharing.evaluateCompletionRule).toHaveBeenCalledWith("b", "user-1");
+      });
+      expect(sharing.notifyOwnerAction).toHaveBeenCalledWith("a", "completed");
+      expect(sharing.notifyOwnerAction).toHaveBeenCalledWith("b", "completed");
+      expect(sharing.evaluateCompletionRule).toHaveBeenCalledWith("a", "user-1");
+      expect(gcal.pushTask).toHaveBeenCalledTimes(1);
+      expect(gcal.pushTask).toHaveBeenCalledWith(
+        "user-1",
+        expect.objectContaining({ id: "a", isCompleted: true }),
+      );
+    });
+
+    it("hromadné dokončení přeskočí už dokončené a cizí úkoly", async () => {
+      vi.mocked(repo.findByIds).mockResolvedValue([
+        makeTask({ id: "done", isCompleted: true, completedAt: new Date("2026-01-01") }),
+      ]);
+
+      await service.setManyCompleted(["done", "foreign"], "user-1", true);
+
+      expect(repo.findByIds).toHaveBeenCalledWith(["done", "foreign"], "user-1");
+      expect(repo.updateMany).not.toHaveBeenCalled();
+      expect(repo.update).not.toHaveBeenCalled();
+    });
+
+    it("hromadné smazání termínu ho opravdu smaže, včetně konce a připomenutí", async () => {
+      vi.mocked(repo.findByIds).mockResolvedValue([
+        makeTask({ id: "a", dueDate: "2026-12-23", dueDateEnd: "2026-12-25" }),
+        makeTask({ id: "b", dueDate: "2026-12-23", dueDateEnd: "2026-12-25" }),
+      ]);
+
+      await service.updateMany(["a", "b"], "user-1", { dueDate: null });
+
+      expect(repo.updateMany).toHaveBeenCalledTimes(1);
+      expect(repo.updateMany).toHaveBeenCalledWith(["a", "b"], "user-1", {
+        dueDate: null,
+        reminderAt: null,
+        dueDateEnd: null,
+      });
+      await vi.waitFor(() => {
+        expect(gcal.deleteTaskEvent).toHaveBeenCalledWith("user-1", "b");
+      });
+      expect(gcal.deleteTaskEvent).toHaveBeenCalledWith("user-1", "a");
+    });
+
+    it("hromadná změna termínu pošle úkoly do kalendáře a sesynchronizuje sdílené kopie", async () => {
+      vi.mocked(repo.findByIds).mockResolvedValue([makeTask({ id: "a" }), makeTask({ id: "b" })]);
+
+      await service.updateMany(["a", "b"], "user-1", { dueDate: "2026-12-24" });
+
+      await vi.waitFor(() => {
+        expect(sharing.syncSharedFields).toHaveBeenCalledTimes(2);
+      });
+      expect(sharing.syncSharedFields).toHaveBeenCalledWith(
+        "a",
+        expect.objectContaining({ dueDate: "2026-12-24" }),
+      );
+      expect(gcal.pushTask).toHaveBeenCalledWith(
+        "user-1",
+        expect.objectContaining({ id: "b", dueDate: "2026-12-24" }),
+      );
+    });
+
+    it("hromadná změna termínu posune konec jen tam, kde by skončil před začátkem", async () => {
+      vi.mocked(repo.findByIds).mockResolvedValue([
+        makeTask({ id: "a" }),
+        makeTask({ id: "b", dueDate: "2026-12-20", dueDateEnd: "2026-12-21" }),
+      ]);
+
+      await service.updateMany(["a", "b"], "user-1", { dueDate: "2026-12-24" });
+
+      expect(repo.updateMany).toHaveBeenCalledWith(["a"], "user-1", {
+        dueDate: "2026-12-24",
+        reminderAt: "2026-12-24",
+      });
+      expect(repo.updateMany).toHaveBeenCalledWith(["b"], "user-1", {
+        dueDate: "2026-12-24",
+        reminderAt: "2026-12-24",
+        dueDateEnd: "2026-12-25",
+      });
+    });
+
+    it("hromadné smazání oznámí smazání sdíleným kopiím ještě před smazáním", async () => {
+      await service.deleteMany(["a", "b"], "user-1");
+
+      expect(calls).toEqual(["notify:deleted:a", "notify:deleted:b", "tasks:a,b"]);
+    });
+
+    it("hromadné smazání nesahá na kalendář ani sdílení cizích úkolů", async () => {
+      vi.mocked(repo.findByIds).mockResolvedValue([makeTask({ id: "mine" })]);
+
+      await service.deleteMany(["mine", "foreign"], "user-1", { deleteFromCalendar: true });
+
+      expect(calls).toEqual(["event:mine", "notify:deleted:mine", "tasks:mine"]);
+    });
+
+    it("smazání oznámí vlastníkovo smazání dřív, než sdílení zmizí s úkolem", async () => {
+      await service.delete("task-1", "user-1");
+
+      expect(calls).toEqual(["notify:deleted:task-1", "task:task-1"]);
+    });
+
+    it("smazání cizího úkolu nesmaže jeho událost v kalendáři ani nic neoznámí", async () => {
+      vi.mocked(repo.findById).mockResolvedValue(undefined);
+
+      await service.delete("foreign", "user-1", { deleteFromCalendar: true });
+
+      expect(calls).toEqual([]);
+    });
+  });
+
+  describe("dávkové zápisy", () => {
+    it("reorder zapíše všechna pořadí jedním voláním", async () => {
+      const items = Array.from({ length: 200 }, (_, i) => ({ id: `t${i}`, sortOrder: i }));
+
+      await service.reorder("user-1", items);
+
+      expect(repo.updateSortOrders).toHaveBeenCalledTimes(1);
+      expect(repo.updateSortOrders).toHaveBeenCalledWith("user-1", items);
+      expect(repo.updateSortOrder).not.toHaveBeenCalled();
+    });
+
+    it("import vloží všechny úkoly jedním voláním a řadí je nad stávající", async () => {
+      const listRepo = makeListRepo({
+        findByUser: vi
+          .fn()
+          .mockResolvedValue([
+            makeList({ id: "default-list", isDefault: true }),
+            makeList({ id: "work-list", name: "Work", isDefault: false }),
+          ]),
+      });
+      service = new TaskService(repo, listRepo);
+      vi.mocked(repo.findMinSortOrder).mockImplementation(async (listId: string) =>
+        listId === "work-list" ? 10 : undefined,
+      );
+
+      const result = await service.importTasks("user-1", [
+        { title: "A" },
+        { title: "B", listName: "work", isCompleted: true },
+        { title: "C", listName: "Work" },
+        { title: "D" },
+      ]);
+
+      expect(result.importedCount).toBe(4);
+      expect(repo.create).not.toHaveBeenCalled();
+      expect(repo.update).not.toHaveBeenCalled();
+      expect(repo.findMinSortOrder).toHaveBeenCalledTimes(2);
+      expect(repo.createMany).toHaveBeenCalledTimes(1);
+      const values = vi.mocked(repo.createMany).mock.calls[0][0];
+      expect(values.map((v) => [v.title, v.listId, v.sortOrder, v.isCompleted ?? false])).toEqual([
+        ["A", "default-list", 0, false],
+        ["B", "work-list", 9, true],
+        ["C", "work-list", 8, false],
+        ["D", "default-list", -1, false],
+      ]);
+      expect(values[1].completedAt).toBeInstanceOf(Date);
     });
   });
 });
