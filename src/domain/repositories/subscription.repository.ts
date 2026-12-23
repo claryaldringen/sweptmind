@@ -1,27 +1,17 @@
-import type { Subscription, CreateSubscriptionInput } from "../entities/subscription";
-
-export interface BankPaymentRecord {
-  userId: string;
-  amount: string;
-  currency: string;
-  variableSymbol: string;
-  fioTransactionId: string;
-  receivedAt: Date;
-}
+import type { Subscription, StripeSubscriptionState } from "../entities/subscription";
 
 export interface ISubscriptionRepository {
-  findActiveByUser(userId: string): Promise<Subscription | undefined>;
-  findByStripeCustomerId(customerId: string): Promise<Subscription | undefined>;
+  /**
+   * The user's row with the latest `currentPeriodEnd` (newest row on a tie) – the one that
+   * says until when Premium is paid, whatever its status.
+   */
+  findCurrentByUser(userId: string): Promise<Subscription | undefined>;
+  /** Every Stripe subscription the user ever had, newest period end first. */
+  findStripeByUser(userId: string): Promise<Subscription[]>;
   findByStripeSubscriptionId(subscriptionId: string): Promise<Subscription | undefined>;
-  create(input: CreateSubscriptionInput): Promise<Subscription>;
-  updateStatus(id: string, status: Subscription["status"], periodEnd?: Date): Promise<Subscription>;
-  updateStripeIds(
-    id: string,
-    stripeCustomerId: string,
-    stripeSubscriptionId: string,
-  ): Promise<Subscription>;
-  findBankPaymentByFioId(fioTransactionId: string): Promise<{ id: string } | undefined>;
-  createBankPayment(record: BankPaymentRecord): Promise<void>;
-  getFioLastCallAt(): Promise<Date | null>;
-  setFioLastCallAt(at: Date): Promise<void>;
+  /**
+   * Inserts or updates the row of a Stripe subscription. A row that already holds a newer
+   * event (`stripeEventAt`) is left alone.
+   */
+  upsertStripe(state: StripeSubscriptionState): Promise<void>;
 }

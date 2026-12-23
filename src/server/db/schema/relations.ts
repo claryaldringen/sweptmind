@@ -6,8 +6,7 @@ import { tags, taskTags } from "./tags";
 import { locations } from "./locations";
 import { calendarSync } from "./calendar-sync";
 import { pushSubscriptions } from "./push-subscriptions";
-import { subscriptions, bankPayments, fioApiCalls } from "./subscriptions";
-void fioApiCalls; // registered for Drizzle query builder
+import { subscriptions, bankPayments, paymentRequests, paymentCredits } from "./subscriptions";
 import { taskAttachments } from "./attachments";
 import { taskAiAnalyses } from "./ai-analyses";
 import { aiUsage } from "./ai-usage";
@@ -25,6 +24,8 @@ export const usersRelations = relations(users, ({ many }) => ({
   pushSubscriptions: many(pushSubscriptions),
   subscriptions: many(subscriptions),
   bankPayments: many(bankPayments),
+  paymentRequests: many(paymentRequests),
+  paymentCredits: many(paymentCredits),
   aiUsage: many(aiUsage),
   connectionInvites: many(connectionInvites),
   acceptedInvites: many(connectionInvites, { relationName: "acceptedInvites" }),
@@ -151,6 +152,20 @@ export const subscriptionsRelations = relations(subscriptions, ({ one }) => ({
 export const bankPaymentsRelations = relations(bankPayments, ({ one }) => ({
   user: one(users, {
     fields: [bankPayments.userId],
+    references: [users.id],
+  }),
+}));
+
+export const paymentRequestsRelations = relations(paymentRequests, ({ one }) => ({
+  user: one(users, {
+    fields: [paymentRequests.userId],
+    references: [users.id],
+  }),
+}));
+
+export const paymentCreditsRelations = relations(paymentCredits, ({ one }) => ({
+  user: one(users, {
+    fields: [paymentCredits.userId],
     references: [users.id],
   }),
 }));

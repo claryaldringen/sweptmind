@@ -1,18 +1,22 @@
-mutation CreateCheckoutSession($plan: String!) {
-  createCheckoutSession(plan: $plan)
+mutation StartPremiumPayment($plan: String!) {
+  startPremiumPayment(plan: $plan) {
+    ...PaymentRequestFields
+  }
+}
+
+mutation CheckPayment($id: String!) {
+  checkPayment(id: $id) {
+    retryAfterSeconds
+    request {
+      ...PaymentRequestFields
+    }
+  }
+}
+
+mutation CancelPayment($id: String!) {
+  cancelPayment(id: $id)
 }
 
 mutation CreateCustomerPortalSession {
   createCustomerPortalSession
-}
-
-mutation GenerateBankTransferQR($plan: String!) {
-  generateBankTransferQR(plan: $plan)
-}
-
-mutation VerifyBankPayment {
-  verifyBankPayment {
-    found
-    nextCheckAvailableAt
-  }
 }
