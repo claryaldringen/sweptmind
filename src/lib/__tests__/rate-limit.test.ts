@@ -27,7 +27,8 @@ vi.mock("next/server", () => {
 });
 
 // Dynamic import so the mock is in place
-const { rateLimit } = await import("../rate-limit");
+const { rateLimit, checkRateLimit, resetRateLimit, sweepRateLimitStore } =
+  await import("../rate-limit");
 const { NextRequest } = await import("next/server");
 
 function makeRequest(headers: Record<string, string> = {}): InstanceType<typeof NextRequest> {
@@ -137,5 +138,43 @@ describe("rateLimit", () => {
     // Just verify it runs without error — the first IP (1.2.3.4) is used as key
     const result = rateLimit(req, { maxRequests: 10 });
     expect(result).toBeNull();
+  });
+
+  it("sweep keeps timestamps that are still inside a long window", () => {
+    const key = "sweep-long-window";
+    const limit = { maxRequests: 2, windowMs: 300_000 };
+
+    expect(checkRateLimit(key, limit)).toBe(true);
+    expect(checkRateLimit(key, limit)).toBe(true);
+
+    // Two minutes later the periodic sweep runs — the attempts are older than the default
+    // 60 s window but still inside this limit's 5 minutes
+    vi.advanceTimersByTime(120_000);
+    sweepRateLimitStore();
+
+    expect(checkRateLimit(key, limit)).toBe(false);
+
+    vi.advanceTimersByTime(180_001);
+    sweepRateLimitStore();
+    expect(checkRateLimit(key, limit)).toBe(true);
+  });
+
+  it("keeps separate history for different limits on the same identifier", () => {
+    const id = "shared-identifier";
+    expect(checkRateLimit(id, { maxRequests: 1, windowMs: 300_000 })).toBe(true);
+    expect(checkRateLimit(id, { maxRequests: 1, windowMs: 300_000 })).toBe(false);
+    // A short-window limit on the same identifier neither sees nor trims that history
+    expect(checkRateLimit(id, { maxRequests: 5, windowMs: 1_000 })).toBe(true);
+    vi.advanceTimersByTime(2_000);
+    expect(checkRateLimit(id, { maxRequests: 1, windowMs: 300_000 })).toBe(false);
+  });
+
+  it("resetRateLimit forgets the attempts", () => {
+    const key = "reset-test";
+    const limit = { maxRequests: 1, windowMs: 60_000 };
+    expect(checkRateLimit(key, limit)).toBe(true);
+    expect(checkRateLimit(key, limit)).toBe(false);
+    resetRateLimit(key, limit);
+    expect(checkRateLimit(key, limit)).toBe(true);
   });
 });

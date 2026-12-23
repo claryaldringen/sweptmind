@@ -3,6 +3,7 @@ import { services } from "@/infrastructure/container";
 import { db } from "@/server/db";
 import * as schema from "@/server/db/schema/auth";
 import { eq } from "drizzle-orm";
+import { safeEqual } from "@/lib/safe-compare";
 import { computeChannelToken, describePullStats } from "@/domain/services/google-calendar.service";
 
 export async function POST(req: NextRequest) {
@@ -17,7 +18,7 @@ export async function POST(req: NextRequest) {
 
   // Verify the channel token (HMAC of channelId) to prevent spoofed webhooks
   const expectedToken = computeChannelToken(channelId);
-  if (channelToken !== expectedToken) {
+  if (!channelToken || !safeEqual(channelToken, expectedToken)) {
     console.warn(`[gcal] webhook with invalid token, channel ${channelId}`);
     return NextResponse.json({ error: "Invalid channel token" }, { status: 403 });
   }
