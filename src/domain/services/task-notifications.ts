@@ -103,6 +103,14 @@ export function toLocalDateTime(now: Date, timeZone: string): LocalDateTime {
   return { date, dateTime: `${date}T${String(hour).padStart(2, "0")}:${get("minute")}`, hour };
 }
 
+/**
+ * Today's date (YYYY-MM-DD) where the user is — the server runs in UTC. A missing or
+ * invalid time zone falls back to the default one, like the reminder job does.
+ */
+export function localToday(timeZone: string | null | undefined, now: Date = new Date()): string {
+  return toLocalDateTime(now, resolveTimeZone(timeZone)).date;
+}
+
 /** Shifts a naive "YYYY-MM-DDTHH:mm" string by whole minutes (no time zone involved). */
 function shiftNaiveDateTime(dateTime: string, minutes: number): string {
   const shifted = new Date(Date.parse(`${dateTime}:00Z`) + minutes * 60_000);

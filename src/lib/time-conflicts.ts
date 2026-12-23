@@ -8,8 +8,22 @@
  * Tasks without dueDateEnd are treated as:
  * - 1-hour duration for time-based tasks
  * - single-day for date-only tasks
+ * Start and end may differ in kind: a date-only start begins at 00:00, a date-only end
+ * lasts until the end of that day.
  * Returns a Set of task IDs that have at least one conflict.
  */
+const HOUR_MS = 60 * 60 * 1000;
+
+/** A date-only value starts at 00:00 of that day. */
+function startOf(value: string): number {
+  return new Date(value.includes("T") ? value : `${value}T00:00:00`).getTime();
+}
+
+/** A date-only end is inclusive — it lasts until the end of that day. */
+function endOf(value: string): number {
+  return new Date(value.includes("T") ? value : `${value}T23:59:59.999`).getTime();
+}
+
 export function detectTimeConflicts(
   tasks: Array<{
     id: string;
@@ -26,33 +40,19 @@ export function detectTimeConflicts(
 
   if (eligible.length < 2) return conflicting;
 
-  // Build intervals in milliseconds
-  const intervals = eligible.map((t) => {
+  // Build intervals in milliseconds; tasks whose dates cannot be read are left out
+  const intervals = eligible.flatMap((t) => {
     const hasTime = t.dueDate!.includes("T");
-    let start: number;
-    let end: number;
+    const start = startOf(t.dueDate!);
+    if (Number.isNaN(start)) return [];
 
-    if (hasTime) {
-      start = new Date(t.dueDate!).getTime();
-      if (t.dueDateEnd && t.dueDateEnd.includes("T")) {
-        end = new Date(t.dueDateEnd).getTime();
-      } else {
-        // Default 1-hour duration
-        end = start + 60 * 60 * 1000;
-      }
-    } else {
-      // Date-only: treat as full day (00:00 to 23:59:59.999)
-      start = new Date(t.dueDate! + "T00:00:00").getTime();
-      if (t.dueDateEnd) {
-        // End date is inclusive — end of that day
-        end = new Date(t.dueDateEnd + "T23:59:59.999").getTime();
-      } else {
-        // Single day
-        end = new Date(t.dueDate! + "T23:59:59.999").getTime();
-      }
-    }
+    // Without an end: 1 hour for a task with a time, the whole day for a date-only one
+    const defaultEnd = hasTime ? start + HOUR_MS : endOf(t.dueDate!);
+    // Start and end may differ in kind (date-only start with a timed end, or the reverse)
+    let end = t.dueDateEnd ? endOf(t.dueDateEnd) : defaultEnd;
+    if (Number.isNaN(end) || end <= start) end = defaultEnd;
 
-    return { start, end, id: t.id, locationId: t.locationId };
+    return [{ start, end, id: t.id, locationId: t.locationId }];
   });
 
   // Sort by start time for efficient sweep

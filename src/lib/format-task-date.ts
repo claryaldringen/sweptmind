@@ -1,4 +1,4 @@
-import { format, parseISO } from "date-fns";
+import { format, isValid, parseISO } from "date-fns";
 import type { Locale as DateFnsLocale } from "date-fns";
 import type { Locale } from "@/lib/i18n/types";
 
@@ -55,9 +55,12 @@ export function formatTaskDate(
   { locale, dateFnsLocale, withYear = false, dayLabel }: FormatTaskDateOptions,
 ): string {
   const patterns = PATTERNS[locale][withYear ? 1 : 0];
-  const day = dayLabel ?? format(parseISO(value), patterns.date, { locale: dateFnsLocale });
+  const date = parseISO(value);
+  // An invalid stored date must not throw and take the whole list down — show it as it is
+  if (!isValid(date)) return dayLabel ?? value;
+  const day = dayLabel ?? format(date, patterns.date, { locale: dateFnsLocale });
   if (!value.includes("T")) return day;
-  const time = format(parseISO(value), patterns.time, { locale: dateFnsLocale });
+  const time = format(date, patterns.time, { locale: dateFnsLocale });
   return `${day}${patterns.sep}${time}`;
 }
 
@@ -83,7 +86,9 @@ export function formatDueDate(
   // Stejný den: datum se neopakuje, z konce zbude jen čas (a když ho nemá, zmizí celý).
   if (!dueDateEnd.includes("T")) return start;
   const { locale, dateFnsLocale, withYear = false } = options;
-  const endTime = format(parseISO(dueDateEnd), PATTERNS[locale][withYear ? 1 : 0].time, {
+  const end = parseISO(dueDateEnd);
+  if (!isValid(end)) return start;
+  const endTime = format(end, PATTERNS[locale][withYear ? 1 : 0].time, {
     locale: dateFnsLocale,
   });
   return `${start} – ${endTime}`;

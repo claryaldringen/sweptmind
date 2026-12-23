@@ -139,6 +139,40 @@ describe("parseDate", () => {
   it("vrátí null pro nerozpoznaný formát", () => {
     expect(parseDate("next Monday")).toBeNull();
   });
+
+  it("lomítkové datum čte jako DD/MM, když první číslo nemůže být měsíc", () => {
+    expect(parseDate("23/12/2026")).toBe("2026-12-23");
+    expect(parseDate("12/23/2026")).toBe("2026-12-23");
+  });
+
+  it("odmítne neexistující datum", () => {
+    expect(parseDate("31.02.2026")).toBeNull();
+    expect(parseDate("2026-02-31")).toBeNull();
+    expect(parseDate("2026-13-01")).toBeNull();
+    expect(parseDate("13/13/2026")).toBeNull();
+    expect(parseDate("02/30/2026")).toBeNull();
+    expect(parseDate("0.5.2026")).toBeNull();
+    expect(parseDate("29.2.2027")).toBeNull();
+    expect(parseDate("29.2.2028")).toBe("2028-02-29");
+  });
+
+  it("zachová čas, když v hodnotě je", () => {
+    expect(parseDate("12/23/2026 10:00")).toBe("2026-12-23T10:00");
+    expect(parseDate("12/23/2026 9:05:00 PM")).toBe("2026-12-23T21:05");
+    expect(parseDate("12/23/2026 12:30 AM")).toBe("2026-12-23T00:30");
+    expect(parseDate("23.12.2026 8:15")).toBe("2026-12-23T08:15");
+    expect(parseDate("23. 12. 2026")).toBe("2026-12-23");
+    expect(parseDate("2026-12-23T10:00")).toBe("2026-12-23T10:00");
+    expect(parseDate("2026-12-23 10:00:00")).toBe("2026-12-23T10:00");
+  });
+
+  it("odmítne neplatný čas a smetí za datem", () => {
+    expect(parseDate("12/23/2026 25:00")).toBeNull();
+    expect(parseDate("12/23/2026 10:75")).toBeNull();
+    expect(parseDate("12/23/2026 13:00 PM")).toBeNull();
+    expect(parseDate("2026-12-23garbage")).toBeNull();
+    expect(parseDate("23.12.2026 zítra")).toBeNull();
+  });
 });
 
 describe("mapOutlookTaskRow", () => {
@@ -154,6 +188,7 @@ describe("mapOutlookTaskRow", () => {
     expect(result).toEqual({
       title: "Buy milk",
       dueDate: "2026-03-10",
+      invalidDueDate: null,
       isCompleted: false,
       notes: "From the store",
       listName: "Shopping",
@@ -178,6 +213,7 @@ describe("mapOutlookTaskRow", () => {
     expect(result).toEqual({
       title: "Koupit mléko",
       dueDate: "2026-03-10",
+      invalidDueDate: null,
       isCompleted: true,
       notes: "Z obchodu",
       listName: "Nákupy",
@@ -200,6 +236,7 @@ describe("mapOutlookTaskRow", () => {
     expect(result).toEqual({
       title: "Simple task",
       dueDate: null,
+      invalidDueDate: null,
       isCompleted: false,
       notes: null,
       listName: null,
@@ -216,5 +253,21 @@ describe("mapOutlookTaskRow", () => {
     const row = { Subject: "Task", "Due Date": "12/25/2026" };
     const result = mapOutlookTaskRow(row);
     expect(result?.dueDate).toBe("2026-12-25");
+  });
+});
+
+describe("mapOutlookTaskRow – nečitelné datum", () => {
+  it("úkol naimportuje bez data a vrátí původní hodnotu k nahlášení", () => {
+    const result = mapOutlookTaskRow({ Subject: "Zaplatit", "Due Date": "31.02.2026" });
+    expect(result?.dueDate).toBeNull();
+    expect(result?.invalidDueDate).toBe("31.02.2026");
+  });
+
+  it("prázdné ani platné datum nehlásí", () => {
+    expect(mapOutlookTaskRow({ Subject: "A", "Due Date": "" })?.invalidDueDate).toBeNull();
+    expect(mapOutlookTaskRow({ Subject: "A" })?.invalidDueDate).toBeNull();
+    const timed = mapOutlookTaskRow({ Subject: "A", "Due Date": "12/23/2026 10:00" });
+    expect(timed?.dueDate).toBe("2026-12-23T10:00");
+    expect(timed?.invalidDueDate).toBeNull();
   });
 });

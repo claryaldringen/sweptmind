@@ -1,9 +1,21 @@
 import { z } from "zod";
+import { isTaskDateString } from "@/domain/services/task-date";
 
-const dateString = z
+const taskDate = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}/)
-  .nullish();
+  .refine(isTaskDateString, "Expected a real date: YYYY-MM-DD or YYYY-MM-DDTHH:mm");
+
+/**
+ * A task date as the app stores it: "YYYY-MM-DD" or "YYYY-MM-DDTHH:mm" naming a real
+ * calendar date. Seconds are accepted and dropped.
+ */
+const dateString = taskDate.transform((value) => value.slice(0, 16)).nullish();
+
+/**
+ * A reminder is a day ("YYYY-MM-DD") — it is compared with today's date as a string. The
+ * CLI and MCP document a date with a time, so that is accepted and cut down to the day.
+ */
+const reminderDateString = taskDate.transform((value) => value.slice(0, 10)).nullish();
 
 const deviceContextEnum = z.enum(["phone", "computer"]).nullish();
 
@@ -23,7 +35,7 @@ export const updateTaskSchema = z.object({
   notes: z.string().max(10000).nullish(),
   dueDate: dateString,
   dueDateEnd: dateString,
-  reminderAt: dateString,
+  reminderAt: reminderDateString,
   recurrence: z.string().max(500).nullish(),
   listId: z.string().uuid().nullish(),
   locationId: z.string().uuid().nullish(),
