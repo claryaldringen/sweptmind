@@ -10,7 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { dictionaries, useTranslations } from "@/lib/i18n";
+import { useTranslations } from "@/lib/i18n";
 import { DonationPanel } from "./donation-panel";
 
 const DONATION_INFO = gql`
@@ -39,7 +39,7 @@ interface DonateDialogProps {
 }
 
 export function DonateDialog({ open, onOpenChange }: DonateDialogProps) {
-  const { t, locale } = useTranslations();
+  const { t, locale, dictionary } = useTranslations();
   // network-only: a donation that has been paid is replaced by a fresh request
   const { data, loading } = useQuery<{ donationInfo: DonationInfo | null }>(DONATION_INFO, {
     skip: !open,
@@ -63,7 +63,7 @@ export function DonateDialog({ open, onOpenChange }: DonateDialogProps) {
             iban={info.iban}
             account={info.account}
             variableSymbol={info.variableSymbol}
-            texts={dictionaries[locale].donate}
+            texts={dictionary.donate}
             showDomesticAccount={locale === "cs"}
             variant="dialog"
           />

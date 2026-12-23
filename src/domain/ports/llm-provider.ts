@@ -46,6 +46,25 @@ export interface LlmContext {
   }[];
 }
 
+/**
+ * - `timeout`: no answer within the time limit
+ * - `unavailable`: the provider could not be reached or refused the request
+ * - `invalid_response`: the provider answered (and billed), but not with something usable
+ */
+export type LlmErrorKind = "timeout" | "unavailable" | "invalid_response";
+
+/** Failure of the LLM call itself — lets callers tell an outage from their own bugs. */
+export class LlmError extends Error {
+  constructor(
+    readonly kind: LlmErrorKind,
+    message: string,
+    options?: { cause?: unknown },
+  ) {
+    super(message, options);
+    this.name = "LlmError";
+  }
+}
+
 export interface ILlmProvider {
   analyzeTask(
     title: string,

@@ -1,11 +1,31 @@
 "use client";
 
 import { useState, useCallback, useEffect } from "react";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { ResizeHandle } from "@/components/layout/resize-handle";
-import { TaskDetailPanel } from "@/components/tasks/task-detail-panel";
 import type { ReactNode } from "react";
+
+// The detail panel (with its date picker and command palette) is the heaviest part of a
+// task page and is not needed until a task is opened — keep it out of the page's own
+// bundle. It renders nothing without `?task=`, so there is nothing to server-render.
+const loadTaskDetailPanel = () =>
+  import("@/components/tasks/task-detail-panel").then((m) => m.TaskDetailPanel);
+const TaskDetailPanel = dynamic(loadTaskDetailPanel, { ssr: false });
+
+/** Fetch the panel's chunk once the page is idle, so the first click does not wait for it. */
+function usePreloadTaskDetailPanel() {
+  useEffect(() => {
+    const preload = () => void loadTaskDetailPanel().catch(() => {});
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(preload, { timeout: 5000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const timer = setTimeout(preload, 2000);
+    return () => clearTimeout(timer);
+  }, []);
+}
 
 interface ResizableTaskLayoutProps {
   children: ReactNode;
@@ -15,6 +35,7 @@ export function ResizableTaskLayout({ children }: ResizableTaskLayoutProps) {
   const searchParams = useSearchParams();
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const taskId = searchParams.get("task");
+  usePreloadTaskDetailPanel();
   const [detailWidth, setDetailWidth] = useState(() => {
     if (typeof window === "undefined") return 400;
     const saved = localStorage.getItem("sweptmind-detail-width");
@@ -54,7 +75,7 @@ export function ResizableTaskLayout({ children }: ResizableTaskLayoutProps) {
     return (
       <div className="relative flex flex-1">
         {children}
-        <TaskDetailPanel />
+        {taskId && <TaskDetailPanel />}
       </div>
     );
   }

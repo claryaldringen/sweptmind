@@ -51,6 +51,17 @@ export class DrizzleTaskRepository implements ITaskRepository, ITaskBatchReposit
     });
   }
 
+  /**
+   * Batch variant of findById for the GraphQL `taskById` dataloader. Not on
+   * ITaskRepository: no domain service needs it.
+   */
+  async findByIds(ids: string[], userId: string): Promise<Task[]> {
+    if (ids.length === 0) return [];
+    return this.db.query.tasks.findMany({
+      where: and(inArray(schema.tasks.id, ids), eq(schema.tasks.userId, userId)),
+    });
+  }
+
   async findByList(listId: string, userId: string, opts?: PaginationOpts): Promise<Task[]> {
     return this.db.query.tasks.findMany({
       where: and(eq(schema.tasks.listId, listId), eq(schema.tasks.userId, userId)),

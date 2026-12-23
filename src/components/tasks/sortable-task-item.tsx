@@ -1,30 +1,35 @@
 "use client";
 
+import { memo, useMemo } from "react";
 import { useSortable } from "@dnd-kit/sortable";
-import { useDndContext } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import { TaskItem } from "./task-item";
-import { useTaskSelectionOptional } from "@/components/providers/task-selection-provider";
+import { useDragSelection } from "./task-rows-provider";
 import type { Task } from "./types";
 
 interface SortableTaskItemProps {
   task: Task;
   showListName?: boolean;
-  analyzingTaskIds?: Set<string>;
+  isAnalyzing?: boolean;
 }
 
-export function SortableTaskItem({ task, showListName, analyzingTaskIds }: SortableTaskItemProps) {
-  const taskSelection = useTaskSelectionOptional();
-  const isSelected = taskSelection?.selectedIds.has(task.id) ?? false;
-  const selectedCount = isSelected ? (taskSelection?.selectedIds.size ?? 1) : 1;
-  const selectedIds = isSelected ? [...(taskSelection?.selectedIds ?? [])] : [task.id];
+/** Must be rendered inside TaskRowsProvider (SortableTaskList does that). */
+export const SortableTaskItem = memo(function SortableTaskItem({
+  task,
+  showListName,
+  isAnalyzing,
+}: SortableTaskItemProps) {
+  const { isSelected, ids: selectedIds } = useDragSelection(task.id);
 
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: task.id,
-    data: { type: "task", title: task.title, selectedCount, selectedIds },
-  });
+  const data = useMemo(
+    () => ({ type: "task", title: task.title, selectedCount: selectedIds.length, selectedIds }),
+    [task.title, selectedIds],
+  );
+  // `active` comes from useSortable, not useDndContext(): the public dnd context changes
+  // on every pointer move and would re-render every row of the list while dragging.
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging, active } =
+    useSortable({ id: task.id, data });
 
-  const { active } = useDndContext();
   const isDraggedElsewhere = active != null && String(active.id) !== task.id && isSelected;
 
   const style = {
@@ -41,7 +46,7 @@ export function SortableTaskItem({ task, showListName, analyzingTaskIds }: Sorta
       {...listeners}
       className={`outline-none ${isDragging ? "cursor-grabbing" : "cursor-grab"}`}
     >
-      <TaskItem task={task} showListName={showListName} analyzingTaskIds={analyzingTaskIds} />
+      <TaskItem task={task} showListName={showListName} isAnalyzing={isAnalyzing} />
     </div>
   );
-}
+});

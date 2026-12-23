@@ -7,6 +7,7 @@ import { ThemeProvider } from "@/components/providers/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { LocaleProvider } from "@/components/providers/locale-provider";
 import { getRequestLocale } from "@/lib/i18n/server";
+import { dictionaries } from "@/lib/i18n/dictionaries";
 import { SwProvider } from "@/components/providers/sw-provider";
 import "./globals.css";
 
@@ -79,7 +80,7 @@ export default async function RootLayout({
         <ThemeProvider>
           <SessionProvider>
             <ApolloProvider>
-              <LocaleProvider>
+              <LocaleProvider initialLocale={locale} initialDictionary={dictionaries[locale]}>
                 <TooltipProvider>
                   {children}
                   <Toaster />

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createTranslate, dictionaries } from "@/lib/i18n";
+import { createTranslate, loadDictionary } from "@/lib/i18n";
+import { dictionaries } from "@/lib/i18n/dictionaries";
 import type { Locale } from "@/lib/i18n";
 
 function collectStrings(value: unknown, path: string, out: Array<[string, string]>): void {
@@ -18,13 +19,21 @@ const locales = Object.keys(dictionaries) as Locale[];
 
 describe("interpolate", () => {
   it("substitutes single-brace placeholders", () => {
-    const { t } = createTranslate("cs");
+    const { t } = createTranslate(dictionaries.cs);
     expect(t("settings.aiLimit", { count: "500" })).toBe("500 analýz/měsíc");
   });
 
   it("leaves an unknown placeholder untouched", () => {
-    const { t } = createTranslate("cs");
+    const { t } = createTranslate(dictionaries.cs);
     expect(t("settings.aiLimit", { wrong: "500" })).toBe("{count} analýz/měsíc");
+  });
+});
+
+describe("loadDictionary", () => {
+  // The client fetches a language as its own chunk; each must resolve to the very
+  // dictionary the server renders with
+  it.each(locales)("loads the %s dictionary", async (locale) => {
+    expect(await loadDictionary(locale)).toBe(dictionaries[locale]);
   });
 });
 

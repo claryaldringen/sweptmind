@@ -86,14 +86,14 @@ export const TaskType = TaskRef.implement({
       nullable: true,
       resolve: async (task, _args, ctx) => {
         if (!task.blockedByTaskId) return null;
-        return ctx.services.task.getById(task.blockedByTaskId, ctx.userId!);
+        return ctx.loaders.taskById.load(task.blockedByTaskId);
       },
     }),
     blockedByTaskIsCompleted: t.boolean({
       nullable: true,
       resolve: async (task, _args, ctx) => {
         if (!task.blockedByTaskId) return null;
-        const blocker = await ctx.services.task.getById(task.blockedByTaskId, ctx.userId!);
+        const blocker = await ctx.loaders.taskById.load(task.blockedByTaskId);
         return blocker?.isCompleted ?? null;
       },
     }),

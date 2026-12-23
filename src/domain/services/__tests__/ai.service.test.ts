@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { AiService } from "../ai.service";
+import { AI_CONTEXT_LIMITS, AiAnalysisError, AiService, selectContextTasks } from "../ai.service";
 import { SubscriptionService } from "../subscription.service";
 import type { ITaskAiAnalysisRepository } from "../../repositories/task-ai-analysis.repository";
 import type { ITaskRepository } from "../../repositories/task.repository";
 import type { IListRepository } from "../../repositories/list.repository";
-import type { ILlmProvider } from "../../ports/llm-provider";
+import { LlmError, type ILlmProvider } from "../../ports/llm-provider";
+import type { IAiContextRepository } from "../../repositories/ai-context.repository";
 import type { IUserRepository } from "../../repositories/user.repository";
 import type { IAiUsageRepository } from "../../repositories/ai-usage.repository";
 import type { IStepRepository } from "../../repositories/step.repository";
@@ -66,6 +67,7 @@ function makeAnalysisRepo(
     findByTaskId: vi.fn().mockResolvedValue(undefined),
     findByTaskIds: vi.fn().mockResolvedValue(new Map()),
     upsert: vi.fn(),
+    upsertMany: vi.fn(),
     deleteByTaskId: vi.fn(),
     ...overrides,
   };
@@ -248,14 +250,16 @@ function makeStepRepo(): IStepRepository {
 function makeAiUsageRepo(): IAiUsageRepository {
   return {
     getByUserAndMonth: vi.fn().mockResolvedValue(undefined),
-    increment: vi.fn().mockResolvedValue({
-      id: "usage-1",
-      userId: "user-1",
-      yearMonth: "2026-03",
-      analysisCount: 1,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    }),
+    reserve: vi.fn().mockResolvedValue(true),
+    release: vi.fn().mockResolvedValue(undefined),
+  };
+}
+
+function makeContextRepo(): IAiContextRepository {
+  return {
+    findActiveTasks: vi.fn().mockResolvedValue([]),
+    findRecentCompleted: vi.fn().mockResolvedValue([]),
+    findOwnedTasks: vi.fn().mockResolvedValue([]),
   };
 }
 
@@ -266,6 +270,7 @@ describe("AiService", () => {
   let subscriptionService: SubscriptionService;
   let userRepo: IUserRepository;
   let aiUsageRepo: IAiUsageRepository;
+  let contextRepo: IAiContextRepository;
   let service: AiService;
 
   beforeEach(() => {
@@ -275,6 +280,7 @@ describe("AiService", () => {
     subscriptionService = makeSubscriptionService(true);
     userRepo = makeUserRepo();
     aiUsageRepo = makeAiUsageRepo();
+    contextRepo = makeContextRepo();
     service = new AiService(
       analysisRepo,
       taskRepo,
@@ -284,6 +290,7 @@ describe("AiService", () => {
       userRepo,
       aiUsageRepo,
       makeStepRepo(),
+      contextRepo,
     );
   });
 
@@ -322,13 +329,13 @@ describe("AiService", () => {
         lists: ["Tasks"],
         tasks: [],
         deviceContext: null,
-        listName: null,
+        listName: "Tasks",
         steps: [],
         completedTaskHistory: [],
       },
       "gpt-4o-mini",
     );
-    expect(aiUsageRepo.increment).toHaveBeenCalled();
+    expect(aiUsageRepo.reserve).toHaveBeenCalledWith("user-1", expect.any(String), 500);
   });
 
   it("znovu analyzuje kdyz se title zmenil (zavola LLM)", async () => {
@@ -349,7 +356,7 @@ describe("AiService", () => {
 
     expect(result).toEqual(updatedAnalysis);
     expect(llm.analyzeTask).toHaveBeenCalled();
-    expect(aiUsageRepo.increment).toHaveBeenCalled();
+    expect(aiUsageRepo.reserve).toHaveBeenCalledWith("user-1", expect.any(String), 500);
   });
 
   it("vyhodi chybu pro ne-premium uzivatele", async () => {
@@ -363,6 +370,7 @@ describe("AiService", () => {
       userRepo,
       aiUsageRepo,
       makeStepRepo(),
+      contextRepo,
     );
 
     await expect(service.analyzeTask("task-1", "user-1")).rejects.toThrow(
@@ -408,6 +416,7 @@ describe("AiService", () => {
       userRepo,
       aiUsageRepo,
       makeStepRepo(),
+      contextRepo,
     );
 
     await expect(service.analyzeTask("task-1", "user-1")).rejects.toThrow("AI is not configured");
@@ -425,6 +434,7 @@ describe("AiService", () => {
       userRepo,
       aiUsageRepo,
       makeStepRepo(),
+      contextRepo,
     );
 
     await expect(service.analyzeTask("task-1", "user-1")).rejects.toThrow("AI is not configured");
@@ -443,6 +453,7 @@ describe("AiService", () => {
       userRepo,
       aiUsageRepo,
       makeStepRepo(),
+      contextRepo,
     );
 
     const task = makeTask({ title: "Buy groceries" });
@@ -480,6 +491,7 @@ describe("AiService", () => {
       userRepo,
       aiUsageRepo,
       makeStepRepo(),
+      contextRepo,
     );
 
     const task = makeTask({ title: "Buy groceries" });
@@ -517,6 +529,7 @@ describe("AiService", () => {
         userRepo,
         aiUsageRepo,
         makeStepRepo(),
+        contextRepo,
       );
 
       const result = await service.getUsage("user-1");
@@ -525,32 +538,269 @@ describe("AiService", () => {
     });
   });
 
+  describe("rozpočet", () => {
+    beforeEach(() => {
+      vi.mocked(taskRepo.findById).mockResolvedValue(makeTask());
+      vi.mocked(analysisRepo.upsert).mockResolvedValue(makeAnalysis({ isActionable: true }));
+    });
+
+    it("rezervuje před voláním LLM a s limitem modelu", async () => {
+      const order: string[] = [];
+      vi.mocked(aiUsageRepo.reserve).mockImplementation(async () => {
+        order.push("reserve");
+        return true;
+      });
+      vi.mocked(llm.analyzeTask).mockImplementation(async () => {
+        order.push("llm");
+        return { ...(await makeLlmProvider().analyzeTask("", "en", {} as never)) };
+      });
+
+      await service.analyzeTask("task-1", "user-1");
+
+      expect(order).toEqual(["reserve", "llm"]);
+      expect(aiUsageRepo.release).not.toHaveBeenCalled();
+    });
+
+    it("nevolá LLM, když atomická rezervace neprojde (souběžné požadavky u limitu)", async () => {
+      // The read still shows room — only the conditional UPDATE knows the truth
+      vi.mocked(aiUsageRepo.reserve).mockResolvedValue(false);
+
+      const error = await service.analyzeTask("task-1", "user-1").catch((e) => e);
+
+      expect(error).toBeInstanceOf(AiAnalysisError);
+      expect((error as AiAnalysisError).code).toBe("AI_LIMIT_REACHED");
+      expect(llm.analyzeTask).not.toHaveBeenCalled();
+    });
+
+    it.each(["unavailable", "timeout"] as const)(
+      "vrací rezervaci, když poskytovatel neodpověděl (%s)",
+      async (kind) => {
+        vi.mocked(llm.analyzeTask).mockRejectedValue(new LlmError(kind, "x"));
+
+        await expect(service.analyzeTask("task-1", "user-1")).rejects.toThrow(LlmError);
+
+        expect(aiUsageRepo.release).toHaveBeenCalledWith("user-1", expect.any(String));
+        expect(analysisRepo.upsert).not.toHaveBeenCalled();
+      },
+    );
+
+    it("nevrací rezervaci za odpověď, která přišla, ale nedá se použít (zpoplatněná)", async () => {
+      vi.mocked(llm.analyzeTask).mockRejectedValue(new LlmError("invalid_response", "x"));
+
+      await expect(service.analyzeTask("task-1", "user-1")).rejects.toThrow(LlmError);
+
+      expect(aiUsageRepo.release).not.toHaveBeenCalled();
+    });
+
+    it("nevrací rezervaci, když selže až uložení výsledku", async () => {
+      vi.mocked(analysisRepo.upsert).mockRejectedValue(new Error("db down"));
+
+      await expect(service.analyzeTask("task-1", "user-1")).rejects.toThrow("db down");
+
+      expect(aiUsageRepo.release).not.toHaveBeenCalled();
+    });
+
+    it("souběžná analýza téhož úkolu sdílí jedno volání LLM", async () => {
+      const [a, b] = await Promise.all([
+        service.analyzeTask("task-1", "user-1"),
+        service.analyzeTask("task-1", "user-1"),
+      ]);
+
+      expect(a).toBe(b);
+      expect(llm.analyzeTask).toHaveBeenCalledTimes(1);
+      expect(aiUsageRepo.reserve).toHaveBeenCalledTimes(1);
+    });
+
+    it("chyby, které nemá smysl opakovat, nesou kód", async () => {
+      vi.mocked(taskRepo.findById).mockResolvedValue(undefined);
+      const error = await service.analyzeTask("task-1", "user-1").catch((e) => e);
+      expect((error as AiAnalysisError).code).toBe("AI_TASK_NOT_FOUND");
+    });
+  });
+
+  describe("kontext pro LLM", () => {
+    beforeEach(() => {
+      vi.mocked(taskRepo.findById).mockResolvedValue(makeTask());
+      vi.mocked(analysisRepo.upsert).mockResolvedValue(makeAnalysis({ isActionable: true }));
+    });
+
+    function sentContext() {
+      return vi.mocked(llm.analyzeTask).mock.calls[0][2];
+    }
+
+    it("nenačítá celé úkoly – čte jen omezený výběr sloupců", async () => {
+      await service.analyzeTask("task-1", "user-1");
+
+      expect(contextRepo.findActiveTasks).toHaveBeenCalledWith(
+        "user-1",
+        AI_CONTEXT_LIMITS.activeTaskCandidates,
+      );
+      expect(contextRepo.findRecentCompleted).toHaveBeenCalledWith(
+        "user-1",
+        AI_CONTEXT_LIMITS.completedTasks,
+      );
+      expect(taskRepo.findActiveByUser).not.toHaveBeenCalled();
+      expect(taskRepo.findCompletedByUser).not.toHaveBeenCalled();
+    });
+
+    it("pošle nejvýš taskTitles názvů a analyzovaný úkol mezi nimi není", async () => {
+      vi.mocked(contextRepo.findActiveTasks).mockResolvedValue([
+        { id: "task-1", title: "Buy groceries", listId: "list-1" },
+        ...Array.from({ length: 250 }, (_, i) => ({
+          id: `t${i}`,
+          title: `Task ${i}`,
+          listId: "list-1",
+        })),
+      ]);
+
+      await service.analyzeTask("task-1", "user-1");
+
+      const { tasks } = sentContext();
+      expect(tasks).toHaveLength(AI_CONTEXT_LIMITS.taskTitles);
+      expect(tasks.some((t) => t.id === "task-1")).toBe(false);
+    });
+
+    it("drží celkovou délku názvů pod limitem znaků", async () => {
+      vi.mocked(contextRepo.findActiveTasks).mockResolvedValue(
+        Array.from({ length: 90 }, (_, i) => ({
+          id: `t${i}`,
+          title: "x".repeat(5000),
+          listId: "list-1",
+        })),
+      );
+
+      await service.analyzeTask("task-1", "user-1");
+
+      const { tasks } = sentContext();
+      const chars = tasks.reduce((sum, t) => sum + t.title.length, 0);
+      expect(chars).toBeLessThanOrEqual(AI_CONTEXT_LIMITS.taskTitleChars);
+      expect(tasks.every((t) => t.title.length <= AI_CONTEXT_LIMITS.titleChars)).toBe(true);
+      expect(tasks.length).toBeGreaterThan(0);
+    });
+
+    it("předá historii splněných úkolů včetně názvu seznamu a kroků", async () => {
+      vi.mocked(contextRepo.findRecentCompleted).mockResolvedValue([
+        {
+          title: "Nákup",
+          listId: "list-1",
+          completedAt: new Date("2026-03-05T10:00:00Z"),
+          hadSteps: true,
+        },
+        { title: "Jinde", listId: "gone", completedAt: null, hadSteps: false },
+      ]);
+
+      await service.analyzeTask("task-1", "user-1");
+
+      expect(sentContext().completedTaskHistory).toEqual([
+        { title: "Nákup", listName: "Tasks", hadSteps: true, completedAt: "2026-03-05" },
+        { title: "Jinde", listName: "unknown", hadSteps: false, completedAt: "" },
+      ]);
+    });
+
+    it("uloží duplicateTaskId, jen když je to úkol z předaného kontextu", async () => {
+      vi.mocked(contextRepo.findActiveTasks).mockResolvedValue([
+        { id: "t-own", title: "Koupit mléko", listId: "list-1" },
+      ]);
+      const answer = {
+        isActionable: false,
+        suggestion: null,
+        suggestedTitle: null,
+        projectName: null,
+        steps: null,
+        callIntent: null,
+        shoppingDistribution: null,
+      };
+
+      vi.mocked(llm.analyzeTask).mockResolvedValue({ ...answer, duplicateTaskId: "t-own" });
+      await service.analyzeTask("task-1", "user-1");
+      expect(analysisRepo.upsert).toHaveBeenLastCalledWith(
+        expect.objectContaining({ duplicateTaskId: "t-own" }),
+      );
+
+      // Someone else's task, or an id the model made up
+      vi.mocked(llm.analyzeTask).mockResolvedValue({ ...answer, duplicateTaskId: "t-foreign" });
+      await service.analyzeTask("task-1", "user-1");
+      expect(analysisRepo.upsert).toHaveBeenLastCalledWith(
+        expect.objectContaining({ duplicateTaskId: null }),
+      );
+
+      // The analysed task itself is not its own duplicate
+      vi.mocked(llm.analyzeTask).mockResolvedValue({ ...answer, duplicateTaskId: "task-1" });
+      await service.analyzeTask("task-1", "user-1");
+      expect(analysisRepo.upsert).toHaveBeenLastCalledWith(
+        expect.objectContaining({ duplicateTaskId: null }),
+      );
+    });
+  });
+
   describe("markActionable", () => {
-    it("oznaci existujici tasky jako actionable", async () => {
-      const task1 = makeTask({ id: "t1", title: "Task 1" });
-      const task2 = makeTask({ id: "t2", title: "Task 2" });
-      vi.mocked(taskRepo.findById).mockResolvedValueOnce(task1).mockResolvedValueOnce(task2);
+    it("oznaci existujici tasky jako actionable jednim dotazem a jednim zapisem", async () => {
+      vi.mocked(contextRepo.findOwnedTasks).mockResolvedValue([
+        { id: "t1", title: "Task 1", listId: "list-1" },
+        { id: "t2", title: "Task 2", listId: "list-1" },
+      ]);
+
+      await service.markActionable(["t1", "t2", "t1"], "user-1");
+
+      expect(contextRepo.findOwnedTasks).toHaveBeenCalledTimes(1);
+      expect(contextRepo.findOwnedTasks).toHaveBeenCalledWith(["t1", "t2"], "user-1");
+      expect(taskRepo.findById).not.toHaveBeenCalled();
+      expect(analysisRepo.upsertMany).toHaveBeenCalledTimes(1);
+      expect(analysisRepo.upsertMany).toHaveBeenCalledWith([
+        expect.objectContaining({ taskId: "t1", isActionable: true, analyzedTitle: "Task 1" }),
+        expect.objectContaining({ taskId: "t2", isActionable: true, analyzedTitle: "Task 2" }),
+      ]);
+    });
+
+    it("preskoci neexistujici a cizi tasky", async () => {
+      vi.mocked(contextRepo.findOwnedTasks).mockResolvedValue([
+        { id: "t1", title: "Task 1", listId: "list-1" },
+      ]);
 
       await service.markActionable(["t1", "t2"], "user-1");
 
-      expect(analysisRepo.upsert).toHaveBeenCalledTimes(2);
-      expect(analysisRepo.upsert).toHaveBeenCalledWith(
-        expect.objectContaining({ taskId: "t1", isActionable: true }),
-      );
-      expect(analysisRepo.upsert).toHaveBeenCalledWith(
-        expect.objectContaining({ taskId: "t2", isActionable: true }),
-      );
+      expect(analysisRepo.upsertMany).toHaveBeenCalledWith([
+        expect.objectContaining({ taskId: "t1" }),
+      ]);
     });
+  });
+});
 
-    it("preskoci neexistujici tasky", async () => {
-      vi.mocked(taskRepo.findById)
-        .mockResolvedValueOnce(makeTask({ id: "t1" }))
-        .mockResolvedValueOnce(undefined);
+describe("selectContextTasks", () => {
+  const limits = { taskTitles: 3, taskTitleChars: 1000, titleChars: 50 };
 
-      await service.markActionable(["t1", "t2"], "user-1");
+  it("dává přednost úkolům ze stejného seznamu a vynechá analyzovaný úkol", () => {
+    const selected = selectContextTasks(
+      [
+        { id: "a", title: "A", listId: "other" },
+        { id: "me", title: "Me", listId: "mine" },
+        { id: "b", title: "B", listId: "mine" },
+        { id: "c", title: "C", listId: "other" },
+        { id: "d", title: "D", listId: "mine" },
+      ],
+      "me",
+      "mine",
+      limits,
+    );
 
-      expect(analysisRepo.upsert).toHaveBeenCalledTimes(1);
-    });
+    expect(selected.map((t) => t.id)).toEqual(["b", "d", "a"]);
+  });
+
+  it("zkrátí dlouhý název a skončí u limitu znaků", () => {
+    const selected = selectContextTasks(
+      [
+        { id: "a", title: "x".repeat(80), listId: "l" },
+        { id: "b", title: "y".repeat(80), listId: "l" },
+        { id: "c", title: "z".repeat(80), listId: "l" },
+      ],
+      "me",
+      "l",
+      { taskTitles: 10, taskTitleChars: 100, titleChars: 50 },
+    );
+
+    expect(selected).toHaveLength(2);
+    expect(selected[0].title).toHaveLength(50);
+    expect(selected[0].title.endsWith("…")).toBe(true);
   });
 });
 

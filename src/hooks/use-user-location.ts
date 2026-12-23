@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
+import { haversineDistance } from "@/lib/geo";
 
 interface Position {
   latitude: number;
@@ -18,6 +19,16 @@ interface UseUserLocationReturn {
 }
 
 const POSITION_CACHE_KEY = "sweptmind-last-position";
+
+/**
+ * A fix closer than this to the last accepted one is ignored: every accepted fix
+ * re-renders whatever shows "nearby" state, and the smallest location radius is far
+ * larger than GPS jitter.
+ */
+export const MIN_MOVE_KM = 0.05;
+
+/** The cached position is refreshed at least this often while the user stays put. */
+const CACHE_REFRESH_MS = 10 * 60 * 1000;
 
 function getCachedPosition(): Position | null {
   try {
@@ -84,6 +95,9 @@ export function useUserLocation(): UseUserLocationReturn {
   const watchIdRef = useRef<number | null>(null);
   const ipFetchedRef = useRef(false);
   const hasGeoPositionRef = useRef(false);
+  /** Last fix that was let through to state (null until the first one) */
+  const lastFixRef = useRef<Position | null>(null);
+  const cachedAtRef = useRef(0);
 
   const isSupported = typeof window !== "undefined" && "geolocation" in navigator;
 
@@ -108,6 +122,26 @@ export function useUserLocation(): UseUserLocationReturn {
     setIsTracking(false);
   }, []);
 
+  const acceptFix = useCallback((p: Position) => {
+    const last = lastFixRef.current;
+    const now = Date.now();
+    const moved =
+      !last ||
+      haversineDistance(last.latitude, last.longitude, p.latitude, p.longitude) >= MIN_MOVE_KM;
+    if (moved) {
+      lastFixRef.current = p;
+      setPosition(p);
+    }
+    if (moved || now - cachedAtRef.current >= CACHE_REFRESH_MS) {
+      cachedAtRef.current = now;
+      cachePosition(lastFixRef.current ?? p);
+    }
+    hasGeoPositionRef.current = true;
+    // No-ops (and no re-render) when unchanged
+    setIsApproximate(false);
+    setError(null);
+  }, []);
+
   const startTracking = useCallback(() => {
     if (!isSupported) {
       setError("Geolocation is not supported");
@@ -117,40 +151,20 @@ export function useUserLocation(): UseUserLocationReturn {
 
     setError(null);
     setIsTracking(true);
+    if (watchIdRef.current !== null) return;
 
-    // Step 1: Quick coarse position from network/cache (fast, low accuracy)
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const p = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
-        hasGeoPositionRef.current = true;
-        setPosition(p);
-        setIsApproximate(false);
-        setError(null);
-        cachePosition(p);
-      },
-      () => {
-        /* ignore — watchPosition will handle it */
-      },
-      { enableHighAccuracy: false, timeout: 5000, maximumAge: 5 * 60 * 1000 },
-    );
-
-    // Step 2: Continuous high-accuracy tracking (GPS, slower but precise)
+    // Low accuracy (network/Wi-Fi) on purpose: "am I within a few hundred metres of a
+    // saved place" does not need GPS, and a GPS watch running for as long as the app is
+    // open drains the battery. maximumAge lets the first fix come from the OS cache.
     watchIdRef.current = navigator.geolocation.watchPosition(
-      (pos) => {
-        const p = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
-        hasGeoPositionRef.current = true;
-        setPosition(p);
-        setIsApproximate(false);
-        setError(null);
-        cachePosition(p);
-      },
+      (pos) => acceptFix({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
       (err) => {
         setError(err.message);
         tryIpFallback();
       },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 5 * 60 * 1000 },
+      { enableHighAccuracy: false, timeout: 15000, maximumAge: 5 * 60 * 1000 },
     );
-  }, [isSupported, tryIpFallback]);
+  }, [isSupported, tryIpFallback, acceptFix]);
 
   useEffect(() => {
     return () => {
