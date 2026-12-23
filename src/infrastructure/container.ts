@@ -114,6 +114,7 @@ const taskService = new TaskService(
   taskSharingService,
   tagRepo,
   userRepo,
+  locationRepo,
 );
 
 export const missedRecurrenceJob = new MissedRecurrenceJob(db, taskService);

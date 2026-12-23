@@ -55,7 +55,7 @@ export function createDataLoaders(repos: Repos, userId: string): DataLoaders {
     }),
 
     taskCountByListId: new DataLoader(async (listIds) => {
-      const map = await repos.task.countActiveByListIds([...listIds]);
+      const map = await repos.task.countActiveByListIds([...listIds], userId);
       return listIds.map((id) => map.get(id) ?? 0);
     }),
 
