@@ -1,4 +1,4 @@
-import { eq, and, gt, lt } from "drizzle-orm";
+import { eq, and, gt, lt, asc, sql } from "drizzle-orm";
 import type { Database } from "@/server/db";
 import * as schema from "@/server/db/schema";
 import type { User, CreateUserInput, ClientSettings } from "@/domain/entities/user";
@@ -15,9 +15,14 @@ export class DrizzleUserRepository implements IUserRepository {
   }
 
   async findByEmail(email: string): Promise<User | undefined> {
-    return this.db.query.users.findFirst({
-      where: eq(schema.users.email, email),
-    });
+    // Case-insensitive, preferring the exact spelling — see IUserRepository.findByEmail
+    const [user] = await this.db
+      .select()
+      .from(schema.users)
+      .where(sql`lower(${schema.users.email}) = ${email.toLowerCase()}`)
+      .orderBy(sql`(${schema.users.email} = ${email}) desc`, asc(schema.users.createdAt))
+      .limit(1);
+    return user;
   }
 
   async create(input: CreateUserInput): Promise<User> {
@@ -117,13 +122,16 @@ export class DrizzleUserRepository implements IUserRepository {
     const hashedTokenValue = hashToken(token);
     const expires = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
 
+    // The token belongs to the account's stored e-mail, however the request spelled it
+    const identifier = user.email ?? email;
+
     // Delete any existing tokens for this email
     await this.db
       .delete(schema.verificationTokens)
-      .where(eq(schema.verificationTokens.identifier, email));
+      .where(eq(schema.verificationTokens.identifier, identifier));
 
     await this.db.insert(schema.verificationTokens).values({
-      identifier: email,
+      identifier,
       token: hashedTokenValue,
       expires,
     });

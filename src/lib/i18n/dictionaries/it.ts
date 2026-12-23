@@ -45,6 +45,7 @@ export const it: Dictionary = {
     invalidResetToken: "Link per reimpostare la password non valido o scaduto.",
     showPassword: "Mostra password",
     hidePassword: "Nascondi password",
+    tooManyAttempts: "Troppi tentativi di accesso. Riprova tra poco.",
   },
   sidebar: {
     planned: "Pianificate",
@@ -351,6 +352,7 @@ export const it: Dictionary = {
     revokeDescription:
       "Il token “{name}” verrà eliminato definitivamente. Tutti i dispositivi che lo usano verranno disconnessi.",
     revoke: "Revoca",
+    limitReached: "Hai già il numero massimo di token ({max}). Prima revocane uno.",
   },
   donate: {
     title: "Sostieni SweptMind",
@@ -374,6 +376,19 @@ export const it: Dictionary = {
     cancel: "Annulla",
     cancelled: "Accesso annullato. Puoi chiudere questa finestra.",
     otherAccount: "Usa un altro account",
+  },
+  cliAuth: {
+    title: "Accesso a SweptMind CLI",
+    confirm: "Autorizzare SweptMind CLI ad accedere all’account {user}?",
+    description:
+      "Lo strumento da riga di comando su questo computer avrà accesso alle tue attività e liste. Continua solo se hai appena eseguito “sm login”. Puoi revocare l’accesso in qualsiasi momento nelle Impostazioni.",
+    authorize: "Autorizza",
+    authorizing: "Autorizzazione…",
+    cancel: "Annulla",
+    invalidRequest:
+      "Questo link di accesso non è valido. Esegui di nuovo “sm login” nel terminale.",
+    failed: "Accesso della CLI non riuscito, riprova.",
+    redirecting: "Fatto, ti riporto al terminale…",
   },
   androidApp: {
     title: "App per Android",

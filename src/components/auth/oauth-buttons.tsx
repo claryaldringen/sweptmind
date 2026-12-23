@@ -21,7 +21,8 @@ import {
 const AFTER_SIGN_IN = "/onboarding";
 const noSubscribe = () => () => {};
 
-export function OAuthButtons() {
+/** @param callbackUrl where to go after signing in on the web — a path on this site */
+export function OAuthButtons({ callbackUrl }: { callbackUrl?: string }) {
   const { t } = useTranslations();
   // Google refuses OAuth inside an app's WebView — the app signs in through the system
   // browser and gets back a code (src/lib/native-login.ts)
@@ -58,7 +59,7 @@ export function OAuthButtons() {
 
   async function handleGoogle() {
     if (!native) {
-      signIn("google", { callbackUrl: AFTER_SIGN_IN });
+      signIn("google", { callbackUrl: callbackUrl ?? AFTER_SIGN_IN });
       return;
     }
     try {

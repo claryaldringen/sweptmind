@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { LoginForm } from "@/components/auth/login-form";
+import { safeCallbackPath } from "@/lib/safe-redirect";
 
 export const metadata: Metadata = {
   title: "Sign in",
@@ -7,6 +8,12 @@ export const metadata: Metadata = {
   robots: { index: true, follow: true },
 };
 
-export default function LoginPage() {
-  return <LoginForm />;
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ callbackUrl?: string | string[] }>;
+}) {
+  // Only a path on this site is honoured — never an address elsewhere (open redirect)
+  const callbackUrl = safeCallbackPath((await searchParams).callbackUrl);
+  return <LoginForm callbackUrl={callbackUrl ?? undefined} />;
 }

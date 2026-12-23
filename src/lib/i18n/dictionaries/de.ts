@@ -45,6 +45,7 @@ export const de: Dictionary = {
     invalidResetToken: "Der Link zum Zurücksetzen des Passworts ist ungültig oder abgelaufen.",
     showPassword: "Passwort anzeigen",
     hidePassword: "Passwort verbergen",
+    tooManyAttempts: "Zu viele Anmeldeversuche. Versuche es in einer Weile erneut.",
   },
   sidebar: {
     planned: "Geplant",
@@ -353,6 +354,7 @@ export const de: Dictionary = {
     revokeDescription:
       "Das Token „{name}“ wird dauerhaft gelöscht. Alle Geräte, die es verwenden, werden getrennt.",
     revoke: "Widerrufen",
+    limitReached: "Du hast bereits die maximale Anzahl an Tokens ({max}). Widerrufe zuerst eines.",
   },
   donate: {
     title: "Unterstütze SweptMind",
@@ -376,6 +378,18 @@ export const de: Dictionary = {
     cancel: "Abbrechen",
     cancelled: "Anmeldung abgebrochen. Du kannst dieses Fenster schließen.",
     otherAccount: "Anderes Konto verwenden",
+  },
+  cliAuth: {
+    title: "Anmeldung bei SweptMind CLI",
+    confirm: "SweptMind CLI den Zugriff auf das Konto {user} erlauben?",
+    description:
+      "Das Kommandozeilenprogramm auf diesem Computer erhält Zugriff auf deine Aufgaben und Listen. Fahre nur fort, wenn du gerade „sm login“ ausgeführt hast. Den Zugriff kannst du jederzeit in den Einstellungen widerrufen.",
+    authorize: "Erlauben",
+    authorizing: "Wird erlaubt…",
+    cancel: "Abbrechen",
+    invalidRequest: "Dieser Anmeldelink ist ungültig. Führe im Terminal erneut „sm login“ aus.",
+    failed: "Die Anmeldung der CLI ist fehlgeschlagen, versuche es erneut.",
+    redirecting: "Fertig, du wirst zurück zum Terminal geleitet…",
   },
   androidApp: {
     title: "App für Android",

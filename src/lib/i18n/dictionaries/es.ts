@@ -45,6 +45,7 @@ export const es: Dictionary = {
     invalidResetToken: "El enlace para restablecer la contraseña no es válido o ha caducado.",
     showPassword: "Mostrar contraseña",
     hidePassword: "Ocultar contraseña",
+    tooManyAttempts: "Demasiados intentos de inicio de sesión. Inténtalo de nuevo en un rato.",
   },
   sidebar: {
     planned: "Planificadas",
@@ -354,6 +355,7 @@ export const es: Dictionary = {
     revokeDescription:
       "El token «{name}» se eliminará de forma permanente. Todos los dispositivos que lo usan se desconectarán.",
     revoke: "Revocar",
+    limitReached: "Ya tienes el número máximo de tokens ({max}). Revoca uno primero.",
   },
   donate: {
     title: "Apoya SweptMind",
@@ -377,6 +379,19 @@ export const es: Dictionary = {
     cancel: "Cancelar",
     cancelled: "Inicio de sesión cancelado. Puedes cerrar esta ventana.",
     otherAccount: "Usar otra cuenta",
+  },
+  cliAuth: {
+    title: "Inicio de sesión en SweptMind CLI",
+    confirm: "¿Autorizar a SweptMind CLI a acceder a la cuenta {user}?",
+    description:
+      "La herramienta de línea de comandos de este ordenador tendrá acceso a tus tareas y listas. Continúa solo si acabas de ejecutar «sm login». Puedes revocar el acceso en cualquier momento en Ajustes.",
+    authorize: "Autorizar",
+    authorizing: "Autorizando…",
+    cancel: "Cancelar",
+    invalidRequest:
+      "Este enlace de inicio de sesión no es válido. Ejecuta de nuevo «sm login» en el terminal.",
+    failed: "No se pudo iniciar sesión en la CLI, inténtalo de nuevo.",
+    redirecting: "Listo, te devuelvo al terminal…",
   },
   androidApp: {
     title: "App para Android",

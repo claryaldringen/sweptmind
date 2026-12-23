@@ -2,6 +2,10 @@ import type { User, CreateUserInput, ClientSettings } from "../entities/user";
 
 export interface IUserRepository {
   findById(id: string): Promise<User | undefined>;
+  /**
+   * Ignores letter case (accounts created before e-mails were lower-cased keep their
+   * spelling); if more accounts differ only by case, the exact spelling wins.
+   */
   findByEmail(email: string): Promise<User | undefined>;
   create(input: CreateUserInput): Promise<User>;
   /** Deletes the user; everything owned by them goes along via ON DELETE CASCADE. */

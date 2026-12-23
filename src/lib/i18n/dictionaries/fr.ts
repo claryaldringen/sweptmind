@@ -45,6 +45,7 @@ export const fr: Dictionary = {
     invalidResetToken: "Lien de réinitialisation invalide ou expiré.",
     showPassword: "Afficher le mot de passe",
     hidePassword: "Masquer le mot de passe",
+    tooManyAttempts: "Trop de tentatives de connexion. Réessaie dans un moment.",
   },
   sidebar: {
     planned: "Planifié",
@@ -357,6 +358,7 @@ export const fr: Dictionary = {
     revokeDescription:
       "Le jeton « {name} » sera définitivement supprimé. Tous les appareils qui l'utilisent seront déconnectés.",
     revoke: "Révoquer",
+    limitReached: "Tu as déjà le nombre maximal de jetons ({max}). Révoques-en un d’abord.",
   },
   donate: {
     title: "Soutenez SweptMind",
@@ -380,6 +382,18 @@ export const fr: Dictionary = {
     cancel: "Annuler",
     cancelled: "Connexion annulée. Vous pouvez fermer cette fenêtre.",
     otherAccount: "Utiliser un autre compte",
+  },
+  cliAuth: {
+    title: "Connexion à SweptMind CLI",
+    confirm: "Autoriser SweptMind CLI à accéder au compte {user} ?",
+    description:
+      "L’outil en ligne de commande de cet ordinateur aura accès à tes tâches et à tes listes. Continue seulement si tu viens de lancer « sm login ». Tu peux révoquer l’accès à tout moment dans les Paramètres.",
+    authorize: "Autoriser",
+    authorizing: "Autorisation…",
+    cancel: "Annuler",
+    invalidRequest: "Ce lien de connexion n’est pas valide. Relance « sm login » dans le terminal.",
+    failed: "La connexion de la CLI a échoué, réessaie.",
+    redirecting: "C’est fait, retour au terminal…",
   },
   androidApp: {
     title: "Application Android",
