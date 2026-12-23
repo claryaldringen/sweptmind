@@ -17,6 +17,13 @@ const TICK_MS = 2_000;
  */
 const scheduler = new TaskAnalysisScheduler();
 
+/**
+ * Whether analysis was on the last time any list looked. A refusal from the server
+ * (monthly limit, AI off) is forgotten only when this flips from off to on — not on
+ * every navigation between lists, which would retry the refused request each time.
+ */
+let wasEnabled = false;
+
 const ANALYZE_TASK = gql`
   mutation AnalyzeTask($taskId: String!, $locale: String) {
     analyzeTask(taskId: $taskId, locale: $locale) {
@@ -138,8 +145,12 @@ export function useTaskAnalysis(
   });
 
   useEffect(() => {
-    if (!enabled) return;
-    scheduler.enable();
+    if (!enabled) {
+      wasEnabled = false;
+      return;
+    }
+    if (!wasEnabled) scheduler.enable();
+    wasEnabled = true;
 
     let interval: ReturnType<typeof setInterval> | null = null;
 
