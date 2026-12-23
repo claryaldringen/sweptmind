@@ -43,6 +43,7 @@ export const en: Dictionary = {
     invalidResetToken: "Invalid or expired password reset link.",
     showPassword: "Show password",
     hidePassword: "Hide password",
+    tooManyAttempts: "Too many sign-in attempts. Try again in a while.",
   },
   sidebar: {
     planned: "Planned",
@@ -344,6 +345,7 @@ export const en: Dictionary = {
     revokeDescription:
       "The token “{name}” will be permanently deleted. All devices using it will be disconnected.",
     revoke: "Revoke",
+    limitReached: "You already have the maximum number of tokens ({max}). Revoke one first.",
   },
   donate: {
     title: "Support SweptMind",
@@ -362,6 +364,18 @@ export const en: Dictionary = {
     expired: "The sign-in expired. Try again in the app.",
     account: "Account: {email}",
     otherAccount: "Use another account",
+  },
+  cliAuth: {
+    title: "Sign in to SweptMind CLI",
+    confirm: "Authorize the SweptMind CLI as {user}?",
+    description:
+      "The command-line tool on this computer will get access to your tasks and lists. Continue only if you have just run “sm login”. You can revoke the access in Settings at any time.",
+    authorize: "Authorize",
+    authorizing: "Authorizing…",
+    cancel: "Cancel",
+    invalidRequest: "This sign-in link is not valid. Run “sm login” in the terminal again.",
+    failed: "Signing in the CLI failed, try again.",
+    redirecting: "Done, taking you back to the terminal…",
   },
   androidApp: {
     title: "Android app",

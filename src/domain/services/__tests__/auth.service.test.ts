@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { AuthService, type IPasswordHasher } from "../auth.service";
+import { AuthService, normalizeEmail, type IPasswordHasher } from "../auth.service";
 import type { IUserRepository } from "../../repositories/user.repository";
 import type { User } from "../../entities/user";
 
@@ -120,6 +120,75 @@ describe("AuthService", () => {
       await expect(service.register("Test", "test@example.com", "pass")).rejects.toThrow(
         "A user with this email already exists",
       );
+    });
+  });
+
+  describe("e-mail normalization", () => {
+    it("normalizeEmail ořízne mezery a převede na malá písmena", () => {
+      expect(normalizeEmail("  Jan.Novak@Example.COM ")).toBe("jan.novak@example.com");
+    });
+
+    it("registrace uloží e-mail malými písmeny bez mezer", async () => {
+      vi.mocked(userRepo.findByEmail).mockResolvedValue(undefined);
+      vi.mocked(userRepo.create).mockResolvedValue(makeUser());
+
+      await service.register("Test", "  Test@Example.COM ", "password123");
+
+      expect(userRepo.findByEmail).toHaveBeenCalledWith("Test@Example.COM");
+      expect(userRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ email: "test@example.com" }),
+      );
+    });
+
+    it("registrace odmítne e-mail lišící se jen velikostí písmen od existujícího účtu", async () => {
+      // The repository looks up case-insensitively and finds the older mixed-case account
+      vi.mocked(userRepo.findByEmail).mockResolvedValue(makeUser({ email: "Test@Example.com" }));
+
+      await expect(service.register("Test", "test@example.com", "pass")).rejects.toThrow(
+        "A user with this email already exists",
+      );
+      expect(userRepo.create).not.toHaveBeenCalled();
+    });
+
+    it("přihlášení hledá účet podle oříznutého e-mailu a najde i účet se smíšenými písmeny", async () => {
+      const user = makeUser({ email: "Test@Example.com" });
+      vi.mocked(userRepo.findByEmail).mockResolvedValue(user);
+
+      const result = await service.authenticate(" test@example.com ", "correct");
+
+      expect(userRepo.findByEmail).toHaveBeenCalledWith("test@example.com");
+      expect(result).toEqual(user);
+    });
+  });
+
+  describe("authenticate – timing", () => {
+    it("pro neexistující účet porovná heslo s náhradním hashem", async () => {
+      vi.mocked(userRepo.findByEmail).mockResolvedValue(undefined);
+      vi.mocked(hasher.hash).mockResolvedValue("dummy_hash");
+      vi.mocked(hasher.compare).mockResolvedValue(true);
+
+      const result = await service.authenticate("nobody@example.com", "whatever");
+
+      // Even a "matching" dummy comparison must not sign anyone in
+      expect(result).toBeNull();
+      expect(hasher.compare).toHaveBeenCalledWith("whatever", "dummy_hash");
+    });
+
+    it("pro účet bez hesla (OAuth) také porovná s náhradním hashem", async () => {
+      vi.mocked(userRepo.findByEmail).mockResolvedValue(makeUser({ hashedPassword: null }));
+      vi.mocked(hasher.hash).mockResolvedValue("dummy_hash");
+
+      await expect(service.authenticate("test@example.com", "whatever")).resolves.toBeNull();
+      expect(hasher.compare).toHaveBeenCalledWith("whatever", "dummy_hash");
+    });
+
+    it("náhradní hash počítá jen jednou", async () => {
+      vi.mocked(userRepo.findByEmail).mockResolvedValue(undefined);
+
+      await service.authenticate("a@example.com", "x");
+      await service.authenticate("b@example.com", "y");
+
+      expect(hasher.hash).toHaveBeenCalledTimes(1);
     });
   });
 

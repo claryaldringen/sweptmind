@@ -40,6 +40,7 @@ export interface Dictionary {
     invalidResetToken: string;
     showPassword: string;
     hidePassword: string;
+    tooManyAttempts: string;
   };
   sidebar: {
     planned: string;
@@ -319,6 +320,7 @@ export interface Dictionary {
     revokeTitle: string;
     revokeDescription: string;
     revoke: string;
+    limitReached: string;
   };
   donate: {
     title: string;
@@ -337,6 +339,17 @@ export interface Dictionary {
     expired: string;
     account: string;
     otherAccount: string;
+  };
+  cliAuth: {
+    title: string;
+    confirm: string;
+    description: string;
+    authorize: string;
+    authorizing: string;
+    cancel: string;
+    invalidRequest: string;
+    failed: string;
+    redirecting: string;
   };
   androidApp: {
     title: string;

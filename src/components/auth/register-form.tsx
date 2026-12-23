@@ -58,7 +58,11 @@ export function RegisterForm() {
       const json = await res.json();
 
       if (json.errors) {
-        setError(json.errors[0].message);
+        setError(
+          json.errors[0].extensions?.code === "RATE_LIMITED"
+            ? t("auth.tooManyAttempts")
+            : json.errors[0].message,
+        );
         setLoading(false);
         return;
       }

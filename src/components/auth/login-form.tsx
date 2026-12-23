@@ -11,7 +11,8 @@ import { OAuthButtons } from "./oauth-buttons";
 import { loginSchema } from "@/lib/validators";
 import { useTranslations } from "@/lib/i18n";
 
-export function LoginForm() {
+/** @param callbackUrl where to go after signing in — a path on this site, validated by the page */
+export function LoginForm({ callbackUrl }: { callbackUrl?: string }) {
   const router = useRouter();
   const { t } = useTranslations();
   const [error, setError] = useState<string | null>(null);
@@ -44,12 +45,14 @@ export function LoginForm() {
       });
 
       if (result?.error) {
-        setError(t("auth.invalidCredentials"));
+        setError(
+          result.code === "rate_limited" ? t("auth.tooManyAttempts") : t("auth.invalidCredentials"),
+        );
         setLoading(false);
         return;
       }
 
-      router.push("/planned");
+      router.push(callbackUrl ?? "/planned");
       router.refresh();
     } catch {
       setError(t("common.errorDescription"));
@@ -62,7 +65,7 @@ export function LoginForm() {
       <h1 className="mb-8 text-center text-[32px] font-bold">{t("auth.signIn")}</h1>
 
       <div className="space-y-3">
-        <OAuthButtons />
+        <OAuthButtons callbackUrl={callbackUrl} />
       </div>
 
       <div className="relative my-7">

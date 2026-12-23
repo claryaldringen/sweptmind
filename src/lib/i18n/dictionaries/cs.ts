@@ -43,6 +43,7 @@ export const cs: Dictionary = {
     invalidResetToken: "Neplatný nebo vypršelý odkaz pro obnovení hesla.",
     showPassword: "Zobrazit heslo",
     hidePassword: "Skrýt heslo",
+    tooManyAttempts: "Příliš mnoho pokusů o přihlášení. Zkus to znovu za chvíli.",
   },
   sidebar: {
     planned: "Plánované",
@@ -344,6 +345,7 @@ export const cs: Dictionary = {
     revokeDescription:
       "Token „{name}“ bude trvale smazán. Všechna zařízení, která ho používají, se odpojí.",
     revoke: "Odvolat",
+    limitReached: "Máš už maximální počet tokenů ({max}). Nejdřív některý odvolej.",
   },
   donate: {
     title: "Podpoř SweptMind",
@@ -362,6 +364,18 @@ export const cs: Dictionary = {
     expired: "Přihlášení vypršelo. Zkus to znovu v aplikaci.",
     account: "Účet: {email}",
     otherAccount: "Použít jiný účet",
+  },
+  cliAuth: {
+    title: "Přihlášení do SweptMind CLI",
+    confirm: "Povolit SweptMind CLI přístup k účtu {user}?",
+    description:
+      "Nástroj příkazové řádky na tomto počítači dostane přístup k tvým úkolům a seznamům. Pokračuj jen tehdy, pokud jsi právě spustil „sm login“. Přístup můžeš kdykoli odvolat v Nastavení.",
+    authorize: "Povolit",
+    authorizing: "Povoluji…",
+    cancel: "Zrušit",
+    invalidRequest: "Tento odkaz pro přihlášení není platný. Spusť v terminálu znovu „sm login“.",
+    failed: "Přihlášení CLI se nepodařilo, zkus to znovu.",
+    redirecting: "Hotovo, vracím tě do terminálu…",
   },
   androidApp: {
     title: "Aplikace pro Android",
