@@ -155,7 +155,7 @@ src/
 - **Process manager:** pm2 (`sweptmind`), ecosystem config v `/opt/sweptmind/ecosystem.config.cjs`
 - **Reverse proxy:** Caddy (auto HTTPS via Let's Encrypt), config v `/etc/caddy/Caddyfile`
 - **Cron joby:** systemd timery (`sweptmind-push` každou minutu – notifikace v čas úkolu + ranní přehled 8–12 h, `sweptmind-gcal-sync`, `sweptmind-gcal-renew`)
-- **Přílohy:** Lokální filesystem (`/opt/sweptmind-uploads/`), servírované přes Caddy na `/uploads/*`
+- **Přílohy:** Lokální filesystem (`/opt/sweptmind-uploads/`, náhodné názvy souborů). Nahrává se přes `POST /api/upload` (soubor i řádek v DB najednou, jen Premium), stahuje jen přes přihlášenou routu `GET /api/attachments/[id]` (vždy jako download). Caddy složku veřejně neservíruje – `/uploads/*` nesmí být dostupné bez přihlášení
 - **Deploy postup:**
   ```bash
   ssh root@204.168.176.128 "cd /opt/sweptmind && git pull && yarn install && yarn build && pm2 restart sweptmind"

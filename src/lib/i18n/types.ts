@@ -460,6 +460,8 @@ export interface Dictionary {
     storageUsed: string;
     fileTooLarge: string;
     storageFull: string;
+    fileTypeNotAllowed: string;
+    uploadFailed: string;
     dragDropHint: string;
     uploading: string;
     monthly: string;
