@@ -5,6 +5,7 @@ import {
   isImportableEvent,
   eventToTaskFields,
 } from "../google-event-mapping";
+import { addDaysNaive } from "../calendar-time";
 import type { GoogleCalendarEventData } from "../../ports/google-calendar-client";
 
 describe("rruleToRecurrence", () => {
@@ -209,5 +210,154 @@ describe("eventToTaskFields", () => {
       "2026-10-12", // the task's current (overdue) occurrence
     );
     expect(fields.dueDate).toBe("2026-10-12T18:00");
+  });
+});
+
+describe("eventToTaskFields – konec série, výjimky a nepodporovaná pravidla", () => {
+  const tz = "Europe/Prague";
+  const allDay = (date: string, recurrence: string[]) => ({
+    summary: "Série",
+    start: { date },
+    end: { date: addDaysNaive(date, 1) },
+    recurrence,
+  });
+
+  it("běžící série s UNTIL se opakuje, poslední výskyt už ne", () => {
+    const event = allDay("2026-01-01", ["RRULE:FREQ=DAILY;UNTIL=20260131"]);
+
+    expect(eventToTaskFields(event, tz, "2026-01-10")).toMatchObject({
+      dueDate: "2026-01-10",
+      recurrence: "DAILY",
+    });
+    expect(eventToTaskFields(event, tz, "2026-01-31")).toMatchObject({
+      dueDate: "2026-01-31",
+      recurrence: null,
+    });
+  });
+
+  it("série, která už skončila, je jednorázový úkol na posledním výskytu", () => {
+    const event = allDay("2026-01-01", ["RRULE:FREQ=DAILY;UNTIL=20260131"]);
+
+    expect(eventToTaskFields(event, tz, "2026-03-15")).toMatchObject({
+      dueDate: "2026-01-31",
+      recurrence: null,
+    });
+  });
+
+  it("UNTIL s časem v UTC bere v pásmu uživatele", () => {
+    // 22:59:59 UTC on 30 Jan = 23:59:59 in Prague → the 30th is the last day
+    const event = {
+      summary: "Ranní běh",
+      start: { dateTime: "2026-01-05T07:00:00+01:00" },
+      end: { dateTime: "2026-01-05T08:00:00+01:00" },
+      recurrence: ["RRULE:FREQ=DAILY;UNTIL=20260130T225959Z"],
+    };
+
+    expect(eventToTaskFields(event, tz, "2026-01-30")).toMatchObject({
+      dueDate: "2026-01-30T07:00",
+      recurrence: null,
+    });
+  });
+
+  it("COUNT počítá výskyty od začátku série", () => {
+    const event = allDay("2026-01-05", ["RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=3"]);
+
+    expect(eventToTaskFields(event, tz, "2026-01-06")).toMatchObject({
+      dueDate: "2026-01-12",
+      recurrence: "WEEKLY:1",
+    });
+    expect(eventToTaskFields(event, tz, "2026-01-13")).toMatchObject({
+      dueDate: "2026-01-19",
+      recurrence: null,
+    });
+    expect(eventToTaskFields(event, tz, "2026-06-01")).toMatchObject({
+      dueDate: "2026-01-19",
+      recurrence: null,
+    });
+  });
+
+  it("vynechaný výskyt (EXDATE) přeskočí", () => {
+    const event = {
+      summary: "Trénink",
+      start: { dateTime: "2026-10-05T18:00:00+02:00" },
+      end: { dateTime: "2026-10-05T19:00:00+02:00" },
+      recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=MO", "EXDATE;TZID=Europe/Prague:20261019T180000"],
+    };
+
+    expect(eventToTaskFields(event, tz, "2026-10-15").dueDate).toBe("2026-10-26T18:00");
+  });
+
+  it("EXDATE v UTC převede na místní den", () => {
+    // 23:30 local on 19 Oct is 21:30 UTC the same day; 00:30 local on 20 Oct is 22:30 UTC on the 19th
+    const event = {
+      summary: "Noční směna",
+      start: { dateTime: "2026-10-06T00:30:00+02:00" },
+      end: { dateTime: "2026-10-06T01:30:00+02:00" },
+      recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=TU", "EXDATE:20261019T223000Z"],
+    };
+
+    expect(eventToTaskFields(event, tz, "2026-10-15").dueDate).toBe("2026-10-27T00:30");
+  });
+
+  it("pravidlo, které aplikace neumí (druhé úterý), dá jednorázový úkol na příštím výskytu", () => {
+    const event = {
+      summary: "Porada",
+      start: { dateTime: "2023-03-14T09:00:00+01:00" },
+      end: { dateTime: "2023-03-14T10:30:00+01:00" },
+      recurrence: ["RRULE:FREQ=MONTHLY;BYDAY=2TU"],
+    };
+
+    expect(eventToTaskFields(event, tz, "2026-10-15")).toEqual({
+      title: "Porada",
+      notes: null,
+      dueDate: "2026-11-10T09:00",
+      dueDateEnd: "2026-11-10T10:30",
+      recurrence: null,
+    });
+  });
+
+  it("poslední pracovní den v měsíci a poslední pátek", () => {
+    const lastWorkday = allDay("2026-01-30", [
+      "RRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1",
+    ]);
+    // 31 Oct 2026 is a Saturday → the last working day is Friday the 30th
+    expect(eventToTaskFields(lastWorkday, tz, "2026-10-15").dueDate).toBe("2026-10-30");
+
+    const lastFriday = allDay("2026-01-30", ["RRULE:FREQ=MONTHLY;BYDAY=-1FR"]);
+    expect(eventToTaskFields(lastFriday, tz, "2026-11-01").dueDate).toBe("2026-11-27");
+  });
+
+  it("měsíční série na 31. den přeskakuje kratší měsíce jako Google", () => {
+    const event = allDay("2026-01-31", ["RRULE:FREQ=MONTHLY"]);
+
+    expect(eventToTaskFields(event, tz, "2026-02-01").dueDate).toBe("2026-03-31");
+  });
+
+  it("pravidlo, které nejde vyhodnotit vůbec, nenechá úkol roky v minulosti", () => {
+    const event = allDay("2020-03-02", ["RRULE:FREQ=YEARLY;BYWEEKNO=10;BYDAY=MO"]);
+
+    expect(eventToTaskFields(event, tz, "2026-10-15")).toMatchObject({
+      dueDate: "2026-10-15",
+      recurrence: null,
+    });
+  });
+
+  it("rozpozná pravidla, jak je zapisují jiní klienti než Google", () => {
+    expect(rruleToRecurrence(["RRULE:FREQ=MONTHLY;BYMONTHDAY=15"], "2026-01-15")).toBe("MONTHLY");
+    expect(rruleToRecurrence(["RRULE:FREQ=MONTHLY;BYMONTHDAY=20"], "2026-01-15")).toBeNull();
+    expect(rruleToRecurrence(["RRULE:FREQ=YEARLY;BYMONTH=1;BYMONTHDAY=8"], "2024-01-08")).toBe(
+      "YEARLY",
+    );
+    expect(rruleToRecurrence(["RRULE:FREQ=YEARLY;BYMONTH=3"], "2024-01-08")).toBeNull();
+  });
+
+  it("událost bez názvu dostane náhradní název a prázdný popis je bez poznámky", () => {
+    const fields = eventToTaskFields(
+      { description: "", start: { date: "2026-10-20" }, end: { date: "2026-10-21" } },
+      tz,
+      "2026-10-15",
+    );
+    expect(fields.title).toBe("(no title)");
+    expect(fields.notes).toBeNull();
   });
 });

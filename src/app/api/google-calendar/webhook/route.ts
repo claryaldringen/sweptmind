@@ -35,8 +35,8 @@ export async function POST(req: NextRequest) {
   });
 
   if (!user) {
-    // Expected until a renewed channel's predecessor expires — renewal can't stop it
-    // (its resourceId isn't stored)
+    // A channel that was replaced or disconnected and couldn't be stopped — it expires
+    // on its own
     console.warn(`[gcal] webhook for unknown channel ${channelId}`);
     return NextResponse.json({ error: "Unknown channel" }, { status: 404 });
   }
@@ -49,6 +49,8 @@ export async function POST(req: NextRequest) {
         `(${Date.now() - startedAt} ms)`,
     );
   } catch (error) {
+    // Still 200: Google would only repeat the notification. Nothing is lost — the sync
+    // token wasn't moved, and the sync cron pulls again.
     console.error(`[gcal] pull failed for user ${user.id}:`, error);
   }
 

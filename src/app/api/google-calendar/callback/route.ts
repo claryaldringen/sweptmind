@@ -44,6 +44,7 @@ export async function GET(req: NextRequest) {
         redirect_uri: `${process.env.AUTH_URL}/api/google-calendar/callback`,
         grant_type: "authorization_code",
       }),
+      signal: AbortSignal.timeout(15_000),
     });
 
     if (!tokenRes.ok) {

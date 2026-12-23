@@ -57,6 +57,6 @@ export interface IUserRepository {
   getTimeZone(userId: string): Promise<string | null>;
   findUsersWithExpiringChannels(
     before: Date,
-  ): Promise<Array<{ id: string; googleCalendarChannelId: string }>>;
+  ): Promise<Array<{ id: string; googleCalendarChannelId: string | null }>>;
   updateSharingDefaultList(userId: string, listId: string | null): Promise<void>;
 }

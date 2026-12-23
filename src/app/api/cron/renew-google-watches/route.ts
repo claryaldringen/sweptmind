@@ -10,15 +10,15 @@ export async function GET(request: NextRequest) {
   const threshold = new Date();
   threshold.setDate(threshold.getDate() + 2);
 
+  // Channels about to expire, and enabled users left without one by an earlier failure
   const users = await repos.user.findUsersWithExpiringChannels(threshold);
   const webhookUrl = `${process.env.AUTH_URL}/api/google-calendar/webhook`;
   let renewed = 0;
 
   for (const user of users) {
     try {
-      // Clear existing channel settings (channel will be replaced by a new one).
-      // We cannot call stopChannel because resourceId is not persisted.
-      await services.user.updateGoogleCalendarChannel(user.id, null, null);
+      // Registers the new channel first and replaces the stored one only on success — a
+      // failure keeps the user in this selection for the next run
       await services.googleCalendar.registerWatch(user.id, webhookUrl);
       renewed++;
     } catch (error) {
@@ -26,5 +26,5 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  return NextResponse.json({ ok: true, renewed });
+  return NextResponse.json({ ok: true, users: users.length, renewed });
 }
