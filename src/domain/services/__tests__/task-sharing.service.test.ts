@@ -107,6 +107,7 @@ function makeMocks() {
     create: vi.fn(),
     findById: vi.fn(),
     findBySourceTask: vi.fn(),
+    findBySourceTaskAndConnection: vi.fn().mockResolvedValue(undefined),
     findByTargetTask: vi.fn(),
     findByConnection: vi.fn(),
     deleteByConnection: vi.fn(),
@@ -154,7 +155,8 @@ function makeMocks() {
   };
   const listRepo: IListRepository = {
     findDefault: vi.fn(),
-    findById: vi.fn(),
+    // Výchozí stav: nastavený seznam existuje a patří příjemci
+    findById: vi.fn().mockImplementation((id: string) => Promise.resolve(makeList({ id }))),
     findByIds: vi.fn(),
     findByUser: vi.fn(),
     findByGroup: vi.fn(),
@@ -162,7 +164,7 @@ function makeMocks() {
     create: vi.fn(),
     update: vi.fn(),
     deleteNonDefault: vi.fn(),
-    updateSortOrder: vi.fn(),
+    reorder: vi.fn(),
     ungroupByGroupId: vi.fn(),
     deleteManyNonDefault: vi.fn(),
   };
@@ -260,11 +262,89 @@ describe("TaskSharingService", () => {
         }),
       );
       expect(mocks.sharedTaskRepo.create).toHaveBeenCalledWith("conn-1", "task-1", "task-2");
-      expect(mocks.notificationSender.send).toHaveBeenCalledWith(
-        "user-2",
-        expect.objectContaining({ type: "task_shared" }),
-      );
+      // Doména posílá jen událost – text skládá odesílatel v jazyce příjemce
+      expect(mocks.notificationSender.send).toHaveBeenCalledWith("user-2", {
+        type: "task_shared",
+        taskId: "task-2",
+        taskTitle: "Test Task",
+      });
       expect(result).toEqual(shared);
+    });
+
+    it("opakované sdílení téhož úkolu témuž uživateli nevytvoří druhou kopii ani notifikaci", async () => {
+      const existing = makeSharedTask();
+      vi.mocked(mocks.taskRepo.findById).mockResolvedValue(makeTask());
+      vi.mocked(mocks.connectionRepo.findBetween).mockResolvedValue(makeConnection());
+      vi.mocked(mocks.sharedTaskRepo.findBySourceTaskAndConnection).mockResolvedValue(existing);
+
+      const result = await service.shareTask("task-1", "user-1", "user-2");
+
+      expect(mocks.sharedTaskRepo.findBySourceTaskAndConnection).toHaveBeenCalledWith(
+        "task-1",
+        "conn-1",
+      );
+      expect(result).toEqual(existing);
+      expect(mocks.taskRepo.create).not.toHaveBeenCalled();
+      expect(mocks.sharedTaskRepo.create).not.toHaveBeenCalled();
+      expect(mocks.notificationSender.send).not.toHaveBeenCalled();
+    });
+
+    it("smazaný seznam u propojení i v nastavení sdílení přeskočí a použije výchozí seznam", async () => {
+      const reverseConnection = makeConnection({
+        id: "conn-rev",
+        userId: "user-2",
+        connectedUserId: "user-1",
+        targetListId: "list-deleted",
+      });
+      vi.mocked(mocks.taskRepo.findById).mockResolvedValue(makeTask());
+      vi.mocked(mocks.connectionRepo.findBetween).mockImplementation((a) =>
+        Promise.resolve(a === "user-1" ? makeConnection() : reverseConnection),
+      );
+      vi.mocked(mocks.userRepo.findById).mockResolvedValue(
+        makeUser({ sharingDefaultListId: "list-also-deleted" }),
+      );
+      vi.mocked(mocks.listRepo.findById).mockResolvedValue(undefined);
+      vi.mocked(mocks.listRepo.findDefault).mockResolvedValue(makeList({ id: "list-default" }));
+      vi.mocked(mocks.taskRepo.findMaxSortOrder).mockResolvedValue(0);
+      vi.mocked(mocks.taskRepo.create).mockResolvedValue(makeTask({ id: "task-2" }));
+      vi.mocked(mocks.sharedTaskRepo.create).mockResolvedValue(makeSharedTask());
+
+      await service.shareTask("task-1", "user-1", "user-2");
+
+      expect(mocks.listRepo.findById).toHaveBeenCalledWith("list-deleted", "user-2");
+      expect(mocks.listRepo.findById).toHaveBeenCalledWith("list-also-deleted", "user-2");
+      expect(mocks.taskRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ listId: "list-default" }),
+      );
+    });
+
+    it("smazaný seznam u propojení → platný seznam z nastavení sdílení", async () => {
+      const reverseConnection = makeConnection({
+        id: "conn-rev",
+        userId: "user-2",
+        connectedUserId: "user-1",
+        targetListId: "list-deleted",
+      });
+      vi.mocked(mocks.taskRepo.findById).mockResolvedValue(makeTask());
+      vi.mocked(mocks.connectionRepo.findBetween).mockImplementation((a) =>
+        Promise.resolve(a === "user-1" ? makeConnection() : reverseConnection),
+      );
+      vi.mocked(mocks.userRepo.findById).mockResolvedValue(
+        makeUser({ sharingDefaultListId: "list-sharing" }),
+      );
+      vi.mocked(mocks.listRepo.findById).mockImplementation((id) =>
+        Promise.resolve(id === "list-sharing" ? makeList({ id }) : undefined),
+      );
+      vi.mocked(mocks.taskRepo.findMaxSortOrder).mockResolvedValue(0);
+      vi.mocked(mocks.taskRepo.create).mockResolvedValue(makeTask({ id: "task-2" }));
+      vi.mocked(mocks.sharedTaskRepo.create).mockResolvedValue(makeSharedTask());
+
+      await service.shareTask("task-1", "user-1", "user-2");
+
+      expect(mocks.taskRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ listId: "list-sharing" }),
+      );
+      expect(mocks.listRepo.findDefault).not.toHaveBeenCalled();
     });
 
     it("throws if no connection between users", async () => {
@@ -450,6 +530,52 @@ describe("TaskSharingService", () => {
       );
     });
 
+    it("aktualizace, která termín ve skutečnosti nemění, nic nezapíše ani neoznámí", async () => {
+      const targetTask = makeTask({
+        id: "task-2",
+        userId: "user-2",
+        dueDate: "2026-03-20",
+        dueDateEnd: null,
+        recurrence: null,
+      });
+      vi.mocked(mocks.sharedTaskRepo.findBySourceTask).mockResolvedValue([makeSharedTask()]);
+      vi.mocked(mocks.taskRepo.findByIdUnchecked).mockResolvedValue(targetTask);
+
+      // Klient posílá dueDate při každém uložení detailu, i když se nezměnil
+      await service.syncSharedFields("task-1", {
+        title: "Přejmenováno",
+        dueDate: "2026-03-20",
+        dueDateEnd: null,
+      });
+
+      expect(mocks.taskRepo.updateUnchecked).not.toHaveBeenCalled();
+      expect(mocks.notificationSender.send).not.toHaveBeenCalled();
+    });
+
+    it("zapíše a oznámí jen pole, která se opravdu liší", async () => {
+      const targetTask = makeTask({
+        id: "task-2",
+        userId: "user-2",
+        title: "Kopie",
+        dueDate: "2026-03-20",
+        recurrence: null,
+      });
+      vi.mocked(mocks.sharedTaskRepo.findBySourceTask).mockResolvedValue([makeSharedTask()]);
+      vi.mocked(mocks.taskRepo.findByIdUnchecked).mockResolvedValue(targetTask);
+
+      await service.syncSharedFields("task-1", { dueDate: "2026-03-21", recurrence: null });
+
+      expect(mocks.taskRepo.updateUnchecked).toHaveBeenCalledWith("task-2", {
+        dueDate: "2026-03-21",
+      });
+      expect(mocks.notificationSender.send).toHaveBeenCalledTimes(1);
+      expect(mocks.notificationSender.send).toHaveBeenCalledWith("user-2", {
+        type: "shared_field_changed",
+        taskId: "task-2",
+        taskTitle: "Kopie",
+      });
+    });
+
     it("does nothing for non-synced fields (title, notes)", async () => {
       await service.syncSharedFields("task-1", { title: "New Title", notes: "Some notes" });
 
@@ -521,6 +647,65 @@ describe("TaskSharingService", () => {
       await expect(service.getShareInfo("task-1", "other-user")).rejects.toThrow("Task not found");
 
       expect(mocks.sharedTaskRepo.findBySourceTask).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("getSharedCopies / getSharedOriginal", () => {
+    it("z kopie druhé strany vrátí jen id, název a stav – žádné poznámky ani další pole", async () => {
+      const copy = makeTask({
+        id: "task-2",
+        userId: "user-2",
+        title: "Kopie",
+        notes: "soukromá poznámka příjemce",
+        isCompleted: true,
+      });
+      vi.mocked(mocks.taskRepo.findById).mockResolvedValue(makeTask());
+      vi.mocked(mocks.sharedTaskRepo.findBySourceTask).mockResolvedValue([makeSharedTask()]);
+      vi.mocked(mocks.taskRepo.findByIdUnchecked).mockResolvedValue(copy);
+      vi.mocked(mocks.userRepo.findById).mockResolvedValue(
+        makeUser({ id: "user-2", name: "Jana", email: "jana@example.com", image: null }),
+      );
+
+      const result = await service.getSharedCopies("task-1", "user-1");
+
+      expect(result).toEqual([
+        {
+          id: "shared-1",
+          createdAt: makeSharedTask().createdAt,
+          user: { id: "user-2", name: "Jana", email: "jana@example.com", image: null },
+          task: { id: "task-2", title: "Kopie", isCompleted: true },
+        },
+      ]);
+    });
+
+    it("getSharedCopies odmítne cizí úkol", async () => {
+      vi.mocked(mocks.taskRepo.findById).mockResolvedValue(undefined);
+
+      await expect(service.getSharedCopies("task-1", "other-user")).rejects.toThrow(
+        "Task not found",
+      );
+      expect(mocks.taskRepo.findByIdUnchecked).not.toHaveBeenCalled();
+    });
+
+    it("getSharedOriginal vrátí vlastníka a shrnutí původního úkolu", async () => {
+      const original = makeTask({ id: "task-1", userId: "user-1", notes: "soukromé" });
+      vi.mocked(mocks.taskRepo.findById).mockResolvedValue(makeTask({ id: "task-2" }));
+      vi.mocked(mocks.sharedTaskRepo.findByTargetTask).mockResolvedValue(makeSharedTask());
+      vi.mocked(mocks.taskRepo.findByIdUnchecked).mockResolvedValue(original);
+      vi.mocked(mocks.userRepo.findById).mockResolvedValue(makeUser({ id: "user-1" }));
+
+      const result = await service.getSharedOriginal("task-2", "user-2");
+
+      expect(result?.task).toEqual({ id: "task-1", title: "Test Task", isCompleted: false });
+      expect(result?.user.id).toBe("user-1");
+      expect(result).not.toHaveProperty("task.notes");
+    });
+
+    it("getSharedOriginal vrátí null, když úkol není sdílený", async () => {
+      vi.mocked(mocks.taskRepo.findById).mockResolvedValue(makeTask({ id: "task-2" }));
+      vi.mocked(mocks.sharedTaskRepo.findByTargetTask).mockResolvedValue(undefined);
+
+      expect(await service.getSharedOriginal("task-2", "user-2")).toBeNull();
     });
   });
 

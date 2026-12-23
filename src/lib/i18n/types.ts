@@ -584,6 +584,21 @@ export interface Dictionary {
     completionActionMove: string;
     completionSelectList: string;
     completionNoRule: string;
+    inviteSomeone: string;
+    inviteSubtitle: string;
+  };
+  /** Push notifications about shares and connections – sent in the recipient's language. */
+  shareNotifications: {
+    taskSharedTitle: string;
+    taskSharedBody: string;
+    taskUpdatedTitle: string;
+    taskUpdatedBody: string;
+    ownerCompletedTitle: string;
+    ownerCompletedBody: string;
+    ownerDeletedTitle: string;
+    ownerDeletedBody: string;
+    inviteAcceptedTitle: string;
+    inviteAcceptedBody: string;
   };
   deleteAccount: {
     title: string;

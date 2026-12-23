@@ -3,8 +3,25 @@ import type { UserConnection, ConnectionWithUser } from "../entities/user-connec
 import type { IConnectionInviteRepository } from "../repositories/connection-invite.repository";
 import type { IUserConnectionRepository } from "../repositories/user-connection.repository";
 import type { IListRepository } from "../repositories/list.repository";
+import type { IUserRepository } from "../repositories/user.repository";
 import type { INotificationSender } from "../ports/notification-sender";
 import type { TaskSharingService } from "./task-sharing.service";
+
+/**
+ * What the invite page shows. `viewer` says what the person looking at it can do:
+ * - `anonymous` – not signed in (has to log in or register first)
+ * - `own` – it's their own invite
+ * - `connected` – already connected with the inviter
+ * - `can_accept` – may accept
+ */
+export type InvitePreview =
+  | { status: "invalid" }
+  | {
+      status: "valid";
+      /** Inviter's name or e-mail; null when neither is known. */
+      inviterName: string | null;
+      viewer: "anonymous" | "own" | "connected" | "can_accept";
+    };
 
 export class ConnectionService {
   private taskSharingService: TaskSharingService | null = null;
@@ -13,6 +30,7 @@ export class ConnectionService {
     private readonly inviteRepo: IConnectionInviteRepository,
     private readonly connectionRepo: IUserConnectionRepository,
     private readonly listRepo: IListRepository,
+    private readonly userRepo: IUserRepository,
     private readonly notificationSender: INotificationSender,
   ) {}
 
@@ -32,23 +50,57 @@ export class ConnectionService {
     await this.inviteRepo.delete(inviteId, userId);
   }
 
+  /** An invite can be accepted only while it is pending and not expired. */
+  private isUsable(invite: ConnectionInvite, now = new Date()): boolean {
+    return invite.status === "pending" && invite.expiresAt >= now;
+  }
+
+  async getInvitePreview(token: string, viewerUserId: string | null): Promise<InvitePreview> {
+    const invite = await this.inviteRepo.findByToken(token);
+    if (!invite || !this.isUsable(invite)) return { status: "invalid" };
+
+    const inviter = await this.userRepo.findById(invite.fromUserId);
+    const inviterName = inviter?.name ?? inviter?.email ?? null;
+
+    let viewer: "anonymous" | "own" | "connected" | "can_accept" = "can_accept";
+    if (!viewerUserId) {
+      viewer = "anonymous";
+    } else if (viewerUserId === invite.fromUserId) {
+      viewer = "own";
+    } else if (await this.connectionRepo.findBetween(invite.fromUserId, viewerUserId)) {
+      viewer = "connected";
+    }
+
+    return { status: "valid", inviterName, viewer };
+  }
+
   async acceptInvite(token: string, userId: string): Promise<UserConnection> {
     const invite = await this.inviteRepo.findByToken(token);
     if (!invite) throw new Error("Invite not found");
     if (invite.status !== "pending") throw new Error("Invite already used");
     if (invite.fromUserId === userId) throw new Error("Cannot connect with yourself");
-    if (invite.expiresAt < new Date()) throw new Error("Invite expired");
+    if (!this.isUsable(invite)) throw new Error("Invite expired");
 
     const existing = await this.connectionRepo.findBetween(invite.fromUserId, userId);
     if (existing) throw new Error("Already connected");
 
-    await this.inviteRepo.accept(token, userId);
-    const connection = await this.connectionRepo.create(invite.fromUserId, userId);
+    // The claim is atomic (pending → accepted in one conditional update), so of two people
+    // racing on the same token only one gets through.
+    const accepted = await this.inviteRepo.accept(token, userId);
+    if (!accepted) throw new Error("Invite already used");
 
+    let connection: UserConnection;
+    try {
+      connection = await this.connectionRepo.create(invite.fromUserId, userId);
+    } catch (err) {
+      await this.inviteRepo.release(token);
+      throw err;
+    }
+
+    const accepter = await this.userRepo.findById(userId);
     await this.notificationSender.send(invite.fromUserId, {
       type: "invite_accepted",
-      title: "Invite accepted",
-      body: "Your connection invite was accepted",
+      userName: accepter?.name ?? accepter?.email ?? null,
     });
 
     // Auto-share the task that triggered the invite
@@ -76,6 +128,12 @@ export class ConnectionService {
     connectionId: string,
     listId: string | null,
   ): Promise<void> {
+    const connection = await this.connectionRepo.findById(connectionId, userId);
+    if (!connection) throw new Error("Connection not found");
+    if (listId) {
+      const list = await this.listRepo.findById(listId, userId);
+      if (!list) throw new Error("List not found");
+    }
     await this.connectionRepo.updateTargetList(connectionId, userId, listId);
   }
 }

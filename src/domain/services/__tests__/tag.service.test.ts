@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { TagService } from "../tag.service";
 import type { ITagRepository } from "../../repositories/tag.repository";
 import type { ITaskRepository } from "../../repositories/task.repository";
+import type { ILocationRepository } from "../../repositories/location.repository";
 import type { Tag } from "../../entities/tag";
 import type { Task } from "../../entities/task";
 
@@ -103,12 +104,47 @@ function makeTaskRepo(overrides: Partial<ITaskRepository> = {}): ITaskRepository
 describe("TagService", () => {
   let tagRepo: ITagRepository;
   let taskRepo: ITaskRepository;
+  let locationRepo: { findById: ReturnType<typeof vi.fn> };
   let service: TagService;
 
   beforeEach(() => {
     tagRepo = makeTagRepo();
     taskRepo = makeTaskRepo();
-    service = new TagService(tagRepo, taskRepo);
+    // Výchozí stav: lokace patří uživateli
+    locationRepo = { findById: vi.fn().mockResolvedValue({ id: "loc-1", userId: "user-1" }) };
+    service = new TagService(tagRepo, taskRepo, locationRepo as unknown as ILocationRepository);
+  });
+
+  describe("vlastnictví lokace", () => {
+    it("create odmítne cizí lokaci", async () => {
+      locationRepo.findById.mockResolvedValue(undefined);
+
+      await expect(
+        service.create("user-1", { name: "Work", locationId: "foreign" }),
+      ).rejects.toThrow("Location not found");
+      expect(locationRepo.findById).toHaveBeenCalledWith("foreign", "user-1");
+      expect(tagRepo.create).not.toHaveBeenCalled();
+    });
+
+    it("update odmítne cizí lokaci", async () => {
+      locationRepo.findById.mockResolvedValue(undefined);
+
+      await expect(service.update("tag-1", "user-1", { locationId: "foreign" })).rejects.toThrow(
+        "Location not found",
+      );
+      expect(tagRepo.update).not.toHaveBeenCalled();
+    });
+
+    it("vlastní lokace projde, odebrání (null) se neověřuje", async () => {
+      vi.mocked(tagRepo.update).mockResolvedValue(makeTag());
+
+      await service.update("tag-1", "user-1", { locationId: "loc-1" });
+      expect(tagRepo.update).toHaveBeenCalledWith("tag-1", "user-1", { locationId: "loc-1" });
+
+      locationRepo.findById.mockClear();
+      await service.update("tag-1", "user-1", { locationId: null });
+      expect(locationRepo.findById).not.toHaveBeenCalled();
+    });
   });
 
   describe("create", () => {

@@ -93,8 +93,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   events: {
     async createUser({ user }) {
       if (user.id) {
-        await services.list.createDefaultList(user.id);
-        await services.user.updateOnboardingCompleted(user.id, false);
+        await services.onboarding.setUpNewUser(user.id);
       }
     },
   },

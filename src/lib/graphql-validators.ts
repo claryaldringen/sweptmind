@@ -108,3 +108,52 @@ export const updateLocationSchema = z.object({
   radius: z.number().min(0.1).max(100).nullish(),
   address: z.string().max(500).nullish(),
 });
+
+// Ids are opaque text (UUIDs for rows created by the app, adapter-generated for users).
+const idString = z.string().min(1).max(100);
+
+export const updateStepSchema = z.object({
+  id: idString,
+  title: z.string().min(1).max(500),
+});
+
+export const idListSchema = z.array(idString).max(1000);
+
+export const reorderItemsSchema = z
+  .array(z.object({ id: idString, sortOrder: z.number().int() }))
+  .max(1000);
+
+export const listGroupNameSchema = z.string().trim().min(1).max(200);
+
+export const createConnectionInviteSchema = z.object({ taskId: idString.nullish() });
+
+export const inviteTokenSchema = z.string().min(1).max(100);
+
+export const shareTaskSchema = z.object({ taskId: idString, targetUserId: idString });
+
+export const sharingIdSchema = idString;
+
+export const sharingTargetListSchema = z.object({
+  connectionId: idString,
+  listId: idString.nullish(),
+});
+
+export const completeOnboardingSchema = z.object({
+  lists: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(200),
+        icon: z.string().max(50).nullish(),
+        deviceContext: deviceContextEnum,
+        location: z
+          .object({
+            name: z.string().min(1).max(200),
+            latitude: z.number().min(-90).max(90),
+            longitude: z.number().min(-180).max(180),
+            address: z.string().max(500).nullish(),
+          })
+          .nullish(),
+      }),
+    )
+    .max(50),
+});

@@ -1,5 +1,19 @@
-import { pgTable, text, timestamp, primaryKey, integer, boolean, index } from "drizzle-orm/pg-core";
+import {
+  pgTable,
+  text,
+  timestamp,
+  primaryKey,
+  integer,
+  boolean,
+  index,
+  type AnyPgColumn,
+} from "drizzle-orm/pg-core";
 import type { AdapterAccountType } from "next-auth/adapters";
+import { lists } from "./lists";
+
+// lists.ts imports users from this file – the references below are lazy (and typed as
+// AnyPgColumn) so the circular import resolves at query time, not at module load.
+const listIdRef = (): AnyPgColumn => lists.id;
 
 export const users = pgTable("users", {
   id: text("id")
@@ -19,18 +33,23 @@ export const users = pgTable("users", {
   calendarSyncAll: boolean("calendar_sync_all").notNull().default(false),
   calendarSyncDateRange: boolean("calendar_sync_date_range").notNull().default(false),
   calendarToken: text("calendar_token").unique(),
-  calendarTargetListId: text("calendar_target_list_id"),
+  calendarTargetListId: text("calendar_target_list_id").references(listIdRef, {
+    onDelete: "set null",
+  }),
   googleCalendarEnabled: boolean("google_calendar_enabled").notNull().default(false),
   googleCalendarDirection: text("google_calendar_direction").default("both"),
   googleCalendarId: text("google_calendar_id").default("primary"),
   googleCalendarSyncToken: text("google_calendar_sync_token"),
   googleCalendarChannelId: text("google_calendar_channel_id"),
   googleCalendarChannelExpiry: timestamp("google_calendar_channel_expiry", { mode: "date" }),
-  googleCalendarTargetListId: text("google_calendar_target_list_id"),
+  googleCalendarTargetListId: text("google_calendar_target_list_id").references(listIdRef, {
+    onDelete: "set null",
+  }),
   aiEnabled: boolean("ai_enabled").notNull().default(true),
   llmModel: text("llm_model"),
-  // FK to lists.id — omitting .references() to avoid circular import (lists.ts → auth.ts)
-  sharingDefaultListId: text("sharing_default_list_id"),
+  sharingDefaultListId: text("sharing_default_list_id").references(listIdRef, {
+    onDelete: "set null",
+  }),
   // Reported by the client; used to send notifications at the user's local time
   timezone: text("timezone"), // IANA, e.g. "Europe/Prague"
   locale: text("locale"), // UserLocale – "cs" | "en" | "de" | "it" | "fr" | "es"

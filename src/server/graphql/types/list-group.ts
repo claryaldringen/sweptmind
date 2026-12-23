@@ -1,5 +1,6 @@
 import { builder } from "../builder";
 import { ListGroupRef, ListRef } from "./refs";
+import { listGroupNameSchema } from "@/lib/graphql-validators";
 
 export const ListGroupType = ListGroupRef.implement({
   fields: (t) => ({
@@ -9,7 +10,7 @@ export const ListGroupType = ListGroupRef.implement({
     isExpanded: t.exposeBoolean("isExpanded"),
     lists: t.field({
       type: [ListRef],
-      resolve: async (group, _args, ctx) => ctx.services.list.getByGroup(group.id),
+      resolve: async (group, _args, ctx) => ctx.services.list.getByGroup(group.id, ctx.userId!),
     }),
     createdAt: t.string({
       resolve: (group) => group.createdAt.toISOString(),
@@ -37,7 +38,7 @@ builder.mutationField("createListGroup", (t) =>
     authScopes: { authenticated: true },
     args: { input: t.arg({ type: CreateListGroupInput, required: true }) },
     resolve: async (_root, args, ctx) =>
-      ctx.services.listGroup.create(ctx.userId!, args.input.name),
+      ctx.services.listGroup.create(ctx.userId!, listGroupNameSchema.parse(args.input.name)),
   }),
 );
 
@@ -50,7 +51,7 @@ builder.mutationField("updateListGroup", (t) =>
       name: t.arg.string({ required: true }),
     },
     resolve: async (_root, args, ctx) =>
-      ctx.services.listGroup.update(args.id, ctx.userId!, args.name),
+      ctx.services.listGroup.update(args.id, ctx.userId!, listGroupNameSchema.parse(args.name)),
   }),
 );
 

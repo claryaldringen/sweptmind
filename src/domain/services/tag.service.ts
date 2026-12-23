@@ -1,12 +1,20 @@
 import type { Tag, CreateTagInput, UpdateTagInput } from "../entities/tag";
 import type { ITagRepository } from "../repositories/tag.repository";
 import type { ITaskRepository } from "../repositories/task.repository";
+import type { ILocationRepository } from "../repositories/location.repository";
 
 export class TagService {
   constructor(
     private readonly tagRepo: ITagRepository,
     private readonly taskRepo: ITaskRepository,
+    private readonly locationRepo: ILocationRepository,
   ) {}
+
+  /** A location id sent by the client must point to the user's own location. */
+  private async assertOwnsLocation(locationId: string, userId: string): Promise<void> {
+    const location = await this.locationRepo.findById(locationId, userId);
+    if (!location) throw new Error("Location not found");
+  }
 
   async getByUser(userId: string): Promise<Tag[]> {
     return this.tagRepo.findByUser(userId);
@@ -21,6 +29,7 @@ export class TagService {
   }
 
   async create(userId: string, input: CreateTagInput): Promise<Tag> {
+    if (input.locationId) await this.assertOwnsLocation(input.locationId, userId);
     return this.tagRepo.create({
       ...(input.id ? { id: input.id } : {}),
       userId,
@@ -33,6 +42,7 @@ export class TagService {
   }
 
   async update(id: string, userId: string, input: UpdateTagInput): Promise<Tag> {
+    if (input.locationId) await this.assertOwnsLocation(input.locationId, userId);
     const updates: Partial<Tag> = {};
     if (input.name != null) updates.name = input.name;
     if (input.color != null) updates.color = input.color;

@@ -4,10 +4,17 @@ import {
   UserConnectionRef,
   SharedTaskInfoRef,
   IncomingShareInfoRef,
-  UserRef,
+  ShareUserRef,
+  SharedTaskSummaryRef,
   ListRef,
-  TaskRef,
 } from "./refs";
+import {
+  createConnectionInviteSchema,
+  inviteTokenSchema,
+  shareTaskSchema,
+  sharingIdSchema,
+  sharingTargetListSchema,
+} from "@/lib/graphql-validators";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -25,39 +32,8 @@ export const ConnectionInviteType = ConnectionInviteRef.implement({
   }),
 });
 
-export const UserConnectionType = UserConnectionRef.implement({
-  fields: (t) => ({
-    id: t.exposeString("id"),
-    connectedUser: t.field({
-      type: UserRef,
-      resolve: async (connection, _args, ctx) => {
-        const user = await ctx.services.user.getById(connection.connectedUserId);
-        return user!;
-      },
-    }),
-    targetList: t.field({
-      type: ListRef,
-      nullable: true,
-      resolve: async (connection, _args, ctx) => {
-        if (!connection.targetListId) return null;
-        return ctx.services.list.getById(connection.targetListId, connection.userId);
-      },
-    }),
-    sharedTaskCount: t.exposeInt("sharedTaskCount"),
-    createdAt: t.string({
-      resolve: (connection) => connection.createdAt.toISOString(),
-    }),
-  }),
-});
-
-// Helper inline user type used inside SharedTaskInfo / IncomingShareInfo
-const ShareUserRef = builder.objectRef<{
-  id: string;
-  name: string | null;
-  email: string | null;
-  image: string | null;
-}>("ShareUser");
-
+// The other party of a connection or share: public profile only (no settings, premium
+// status or account dates – those stay on the full User type, which is the caller's own).
 const ShareUserType = ShareUserRef.implement({
   fields: (t) => ({
     id: t.exposeString("id"),
@@ -67,16 +43,48 @@ const ShareUserType = ShareUserRef.implement({
   }),
 });
 
+// The other party's copy of a shared task. Deliberately not the Task type: notes, steps,
+// tags, attachments and the rest of the copy belong to its owner.
+const SharedTaskSummaryType = SharedTaskSummaryRef.implement({
+  fields: (t) => ({
+    id: t.exposeString("id"),
+    title: t.exposeString("title"),
+    isCompleted: t.exposeBoolean("isCompleted"),
+  }),
+});
+
+export const UserConnectionType = UserConnectionRef.implement({
+  fields: (t) => ({
+    id: t.exposeString("id"),
+    connectedUser: t.field({
+      type: ShareUserType,
+      resolve: (connection) => connection.connectedUser,
+    }),
+    targetList: t.field({
+      type: ListRef,
+      nullable: true,
+      resolve: async (connection, _args, ctx) => {
+        if (!connection.targetListId) return null;
+        return ctx.loaders.listById.load(connection.targetListId);
+      },
+    }),
+    sharedTaskCount: t.exposeInt("sharedTaskCount"),
+    createdAt: t.string({
+      resolve: (connection) => connection.createdAt.toISOString(),
+    }),
+  }),
+});
+
 export const SharedTaskInfoType = SharedTaskInfoRef.implement({
   fields: (t) => ({
     id: t.exposeString("id"),
     sharedWith: t.field({
-      type: ShareUserRef,
-      resolve: (info) => info.sharedWith,
+      type: ShareUserType,
+      resolve: (info) => info.user,
     }),
     targetTask: t.field({
-      type: TaskRef,
-      resolve: (info) => info.targetTask,
+      type: SharedTaskSummaryType,
+      resolve: (info) => info.task,
     }),
     createdAt: t.string({
       resolve: (info) => info.createdAt.toISOString(),
@@ -88,12 +96,12 @@ export const IncomingShareInfoType = IncomingShareInfoRef.implement({
   fields: (t) => ({
     id: t.exposeString("id"),
     owner: t.field({
-      type: ShareUserRef,
-      resolve: (info) => info.owner,
+      type: ShareUserType,
+      resolve: (info) => info.user,
     }),
     sourceTask: t.field({
-      type: TaskRef,
-      resolve: (info) => info.sourceTask,
+      type: SharedTaskSummaryType,
+      resolve: (info) => info.task,
     }),
     createdAt: t.string({
       resolve: (info) => info.createdAt.toISOString(),
@@ -137,29 +145,8 @@ builder.queryField("taskShares", (t) =>
     args: {
       taskId: t.arg.string({ required: true }),
     },
-    resolve: async (_root, args, ctx) => {
-      const shares = await ctx.services.taskSharing.getShareInfo(args.taskId, ctx.userId!);
-      const results = await Promise.all(
-        shares.map(async (share) => {
-          const targetTask = await ctx.services.taskSharing.getTaskUnchecked(share.targetTaskId);
-          if (!targetTask) return null;
-          const targetUser = await ctx.services.user.getById(targetTask.userId);
-          if (!targetUser) return null;
-          return {
-            id: share.id,
-            sharedWith: {
-              id: targetUser.id,
-              name: targetUser.name,
-              email: targetUser.email,
-              image: targetUser.image,
-            },
-            targetTask,
-            createdAt: share.createdAt,
-          };
-        }),
-      );
-      return results.filter((r): r is NonNullable<typeof r> => r !== null);
-    },
+    resolve: async (_root, args, ctx) =>
+      ctx.services.taskSharing.getSharedCopies(sharingIdSchema.parse(args.taskId), ctx.userId!),
   }),
 );
 
@@ -171,25 +158,8 @@ builder.queryField("taskShareSource", (t) =>
     args: {
       taskId: t.arg.string({ required: true }),
     },
-    resolve: async (_root, args, ctx) => {
-      const share = await ctx.services.taskSharing.getShareSource(args.taskId, ctx.userId!);
-      if (!share) return null;
-      const sourceTask = await ctx.services.taskSharing.getTaskUnchecked(share.sourceTaskId);
-      if (!sourceTask) return null;
-      const owner = await ctx.services.user.getById(sourceTask.userId);
-      if (!owner) return null;
-      return {
-        id: share.id,
-        owner: {
-          id: owner.id,
-          name: owner.name,
-          email: owner.email,
-          image: owner.image,
-        },
-        sourceTask,
-        createdAt: share.createdAt,
-      };
-    },
+    resolve: async (_root, args, ctx) =>
+      ctx.services.taskSharing.getSharedOriginal(sharingIdSchema.parse(args.taskId), ctx.userId!),
   }),
 );
 
@@ -202,8 +172,10 @@ builder.mutationField("createConnectionInvite", (t) =>
     args: {
       taskId: t.arg.string({ required: false }),
     },
-    resolve: async (_root, args, ctx) =>
-      ctx.services.connection.createInvite(ctx.userId!, args.taskId ?? undefined),
+    resolve: async (_root, args, ctx) => {
+      const input = createConnectionInviteSchema.parse(args);
+      return ctx.services.connection.createInvite(ctx.userId!, input.taskId ?? undefined);
+    },
   }),
 );
 
@@ -215,7 +187,7 @@ builder.mutationField("acceptConnectionInvite", (t) =>
       token: t.arg.string({ required: true }),
     },
     resolve: async (_root, args, ctx) => {
-      await ctx.services.connection.acceptInvite(args.token, ctx.userId!);
+      await ctx.services.connection.acceptInvite(inviteTokenSchema.parse(args.token), ctx.userId!);
       return true;
     },
   }),
@@ -229,7 +201,7 @@ builder.mutationField("cancelConnectionInvite", (t) =>
       inviteId: t.arg.string({ required: true }),
     },
     resolve: async (_root, args, ctx) => {
-      await ctx.services.connection.cancelInvite(args.inviteId, ctx.userId!);
+      await ctx.services.connection.cancelInvite(sharingIdSchema.parse(args.inviteId), ctx.userId!);
       return true;
     },
   }),
@@ -243,7 +215,10 @@ builder.mutationField("disconnect", (t) =>
       connectedUserId: t.arg.string({ required: true }),
     },
     resolve: async (_root, args, ctx) => {
-      await ctx.services.connection.disconnect(ctx.userId!, args.connectedUserId);
+      await ctx.services.connection.disconnect(
+        ctx.userId!,
+        sharingIdSchema.parse(args.connectedUserId),
+      );
       return true;
     },
   }),
@@ -258,10 +233,11 @@ builder.mutationField("updateConnectionTargetList", (t) =>
       listId: t.arg.string({ required: false }),
     },
     resolve: async (_root, args, ctx) => {
+      const input = sharingTargetListSchema.parse(args);
       await ctx.services.connection.updateTargetList(
         ctx.userId!,
-        args.connectionId,
-        args.listId ?? null,
+        input.connectionId,
+        input.listId ?? null,
       );
       return true;
     },
@@ -276,7 +252,8 @@ builder.mutationField("updateSharingDefaultList", (t) =>
       listId: t.arg.string({ required: false }),
     },
     resolve: async (_root, args, ctx) => {
-      await ctx.services.user.updateSharingDefaultList(ctx.userId!, args.listId ?? null);
+      const listId = sharingIdSchema.nullish().parse(args.listId);
+      await ctx.services.user.updateSharingDefaultList(ctx.userId!, listId ?? null);
       return true;
     },
   }),
@@ -291,7 +268,8 @@ builder.mutationField("shareTask", (t) =>
       targetUserId: t.arg.string({ required: true }),
     },
     resolve: async (_root, args, ctx) => {
-      await ctx.services.taskSharing.shareTask(args.taskId, ctx.userId!, args.targetUserId);
+      const input = shareTaskSchema.parse(args);
+      await ctx.services.taskSharing.shareTask(input.taskId, ctx.userId!, input.targetUserId);
       return true;
     },
   }),
@@ -305,11 +283,11 @@ builder.mutationField("unshareTask", (t) =>
       sharedTaskId: t.arg.string({ required: true }),
     },
     resolve: async (_root, args, ctx) => {
-      await ctx.services.taskSharing.unshareTask(args.sharedTaskId, ctx.userId!);
+      await ctx.services.taskSharing.unshareTask(
+        sharingIdSchema.parse(args.sharedTaskId),
+        ctx.userId!,
+      );
       return true;
     },
   }),
 );
-
-// Keep ShareUserType referenced so it's included in schema
-void ShareUserType;

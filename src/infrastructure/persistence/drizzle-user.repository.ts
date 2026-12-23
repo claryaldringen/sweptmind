@@ -284,6 +284,15 @@ export class DrizzleUserRepository implements IUserRepository {
     };
   }
 
+  /** Language reported by the user's client (null = unknown); used to localise notifications. */
+  async getLocale(userId: string): Promise<string | null> {
+    const user = await this.db.query.users.findFirst({
+      where: eq(schema.users.id, userId),
+      columns: { locale: true },
+    });
+    return user?.locale ?? null;
+  }
+
   async getTimeZone(userId: string): Promise<string | null> {
     const user = await this.db.query.users.findFirst({
       where: eq(schema.users.id, userId),

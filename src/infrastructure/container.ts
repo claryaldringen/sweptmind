@@ -47,6 +47,7 @@ import { TaskSharingService } from "@/domain/services/task-sharing.service";
 import { ApiTokenService } from "@/domain/services/api-token.service";
 import { AccountService } from "@/domain/services/account.service";
 import { DrizzleApiTokenRepository } from "./persistence/drizzle-api-token.repository";
+import { DrizzleTaskOwnershipRepository } from "./persistence/drizzle-task-ownership.repository";
 import * as googleCalendarClient from "./google-calendar/google-calendar-client";
 
 const taskRepo = new DrizzleTaskRepository(db);
@@ -67,8 +68,9 @@ const connectionInviteRepo = new DrizzleConnectionInviteRepository(db);
 const userConnectionRepo = new DrizzleUserConnectionRepository(db);
 const sharedTaskRepo = new DrizzleSharedTaskRepository(db);
 const apiTokenRepo = new DrizzleApiTokenRepository(db);
+const taskOwnershipRepo = new DrizzleTaskOwnershipRepository(db);
 const pushDispatcher = new PushDispatcher(pushSubRepo);
-const notificationSender = new PushNotificationSender(pushSubRepo, pushDispatcher);
+const notificationSender = new PushNotificationSender(pushSubRepo, pushDispatcher, userRepo);
 export const taskReminderJob = new TaskReminderJob(db, pushDispatcher);
 
 const llmProvider = new OpenAiCompatibleProvider();
@@ -135,6 +137,7 @@ export const repos = {
   userConnection: userConnectionRepo,
   sharedTask: sharedTaskRepo,
   apiToken: apiTokenRepo,
+  taskOwnership: taskOwnershipRepo,
 };
 
 export type Repos = typeof repos;
@@ -144,10 +147,10 @@ const subscriptionService = new SubscriptionService(subscriptionRepo);
 export const services = {
   task: taskService,
   googleCalendar: googleCalendarService,
-  list: new ListService(listRepo),
+  list: new ListService(listRepo, groupRepo, locationRepo),
   step: new StepService(stepRepo, taskRepo),
   listGroup: new ListGroupService(groupRepo, listRepo),
-  tag: new TagService(tagRepo, taskRepo),
+  tag: new TagService(tagRepo, taskRepo, locationRepo),
   location: new LocationService(locationRepo),
   locationReminder: new LocationReminderService(
     taskRepo,
@@ -158,7 +161,7 @@ export const services = {
   ),
   calendar: new CalendarService(calendarSyncRepo, taskRepo),
   auth: new AuthService(userRepo, bcryptHasher),
-  user: new UserService(userRepo),
+  user: new UserService(userRepo, listRepo),
   onboarding: new OnboardingService(listRepo, locationRepo, userRepo),
   subscription: subscriptionService,
   attachment: new AttachmentService(attachmentRepo, taskRepo, subscriptionService, blobStorage),
@@ -184,6 +187,7 @@ export const services = {
     connectionInviteRepo,
     userConnectionRepo,
     listRepo,
+    userRepo,
     notificationSender,
   ),
   taskSharing: taskSharingService,

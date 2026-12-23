@@ -40,13 +40,8 @@ export class StepService {
   }
 
   async deleteMany(userId: string, ids: string[]): Promise<boolean> {
-    for (const id of ids) {
-      const step = await this.stepRepo.findById(id);
-      if (!step) throw new Error("Step not found");
-      const task = await this.taskRepo.findById(step.taskId, userId);
-      if (!task) throw new Error("Step not found");
-    }
-    await this.stepRepo.deleteMany(ids);
+    // One statement; the repository deletes only steps on the user's own tasks.
+    await this.stepRepo.deleteMany(ids, userId);
     return true;
   }
 
@@ -57,9 +52,8 @@ export class StepService {
   ): Promise<boolean> {
     const task = await this.taskRepo.findById(taskId, userId);
     if (!task) throw new Error("Task not found");
-    for (const item of items) {
-      await this.stepRepo.updateSortOrder(item.id, item.sortOrder);
-    }
+    // One statement, limited to steps of the verified task – ids of other tasks are ignored.
+    await this.stepRepo.reorder(taskId, items);
     return true;
   }
 

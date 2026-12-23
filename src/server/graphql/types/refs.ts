@@ -10,6 +10,11 @@ import type { TaskAiAnalysis } from "@/domain/entities/task-ai-analysis";
 import type { ConnectionInvite } from "@/domain/entities/connection-invite";
 import type { ConnectionWithUser } from "@/domain/entities/user-connection";
 import type { ApiToken } from "@/domain/entities/api-token";
+import type {
+  ShareUser,
+  SharedTaskSummary,
+  SharedTaskCounterpart,
+} from "@/domain/entities/shared-task";
 
 export const UserRef = builder.objectRef<User>("User");
 export const ListRef = builder.objectRef<List>("List");
@@ -23,16 +28,10 @@ export const AttachmentRef = builder.objectRef<TaskAttachment>("TaskAttachment")
 export const TaskAiAnalysisRef = builder.objectRef<TaskAiAnalysis>("TaskAiAnalysis");
 export const ConnectionInviteRef = builder.objectRef<ConnectionInvite>("ConnectionInvite");
 export const UserConnectionRef = builder.objectRef<ConnectionWithUser>("UserConnection");
-export const SharedTaskInfoRef = builder.objectRef<{
-  id: string;
-  sharedWith: { id: string; name: string | null; email: string | null; image: string | null };
-  targetTask: Task;
-  createdAt: Date;
-}>("SharedTaskInfo");
-export const IncomingShareInfoRef = builder.objectRef<{
-  id: string;
-  owner: { id: string; name: string | null; email: string | null; image: string | null };
-  sourceTask: Task;
-  createdAt: Date;
-}>("IncomingShareInfo");
+export const ShareUserRef = builder.objectRef<ShareUser>("ShareUser");
+export const SharedTaskSummaryRef = builder.objectRef<SharedTaskSummary>("SharedTaskSummary");
+// A share seen from the owner's side (SharedTaskInfo) and from the recipient's side
+// (IncomingShareInfo) – the same data, named differently in the API.
+export const SharedTaskInfoRef = builder.objectRef<SharedTaskCounterpart>("SharedTaskInfo");
+export const IncomingShareInfoRef = builder.objectRef<SharedTaskCounterpart>("IncomingShareInfo");
 export const ApiTokenRef = builder.objectRef<ApiToken>("ApiToken");

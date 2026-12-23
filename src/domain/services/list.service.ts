@@ -1,9 +1,26 @@
 import type { List } from "../entities/list";
 import type { CreateListInput, UpdateListInput, ReorderItem } from "../entities/list";
 import type { IListRepository } from "../repositories/list.repository";
+import type { IListGroupRepository } from "../repositories/list-group.repository";
+import type { ILocationRepository } from "../repositories/location.repository";
 
 export class ListService {
-  constructor(private readonly listRepo: IListRepository) {}
+  constructor(
+    private readonly listRepo: IListRepository,
+    private readonly groupRepo: IListGroupRepository,
+    private readonly locationRepo: ILocationRepository,
+  ) {}
+
+  /** Ids sent by the client must point to the user's own rows. */
+  private async assertOwnsGroup(groupId: string, userId: string): Promise<void> {
+    const group = await this.groupRepo.findById(groupId, userId);
+    if (!group) throw new Error("List group not found");
+  }
+
+  private async assertOwnsLocation(locationId: string, userId: string): Promise<void> {
+    const location = await this.locationRepo.findById(locationId, userId);
+    if (!location) throw new Error("Location not found");
+  }
 
   async getDefault(userId: string): Promise<List | undefined> {
     return this.listRepo.findDefault(userId);
@@ -17,11 +34,13 @@ export class ListService {
     return this.listRepo.findByUser(userId);
   }
 
-  async getByGroup(groupId: string): Promise<List[]> {
-    return this.listRepo.findByGroup(groupId);
+  async getByGroup(groupId: string, userId: string): Promise<List[]> {
+    return this.listRepo.findByGroup(groupId, userId);
   }
 
   async create(userId: string, input: CreateListInput): Promise<List> {
+    if (input.groupId) await this.assertOwnsGroup(input.groupId, userId);
+
     const maxSort = await this.listRepo.findMaxSortOrder(userId);
     const sortOrder = (maxSort ?? -1) + 1;
 
@@ -37,6 +56,9 @@ export class ListService {
   }
 
   async update(id: string, userId: string, input: UpdateListInput): Promise<List> {
+    if (input.groupId) await this.assertOwnsGroup(input.groupId, userId);
+    if (input.locationId) await this.assertOwnsLocation(input.locationId, userId);
+
     const updates: Partial<List> = {};
     if (input.name != null) updates.name = input.name;
     if (input.icon !== undefined) updates.icon = input.icon ?? null;
@@ -60,18 +82,7 @@ export class ListService {
   }
 
   async reorder(userId: string, items: ReorderItem[]): Promise<boolean> {
-    for (const item of items) {
-      await this.listRepo.updateSortOrder(item.id, userId, item.sortOrder);
-    }
+    await this.listRepo.reorder(userId, items);
     return true;
-  }
-
-  async createDefaultList(userId: string): Promise<List> {
-    return this.listRepo.create({
-      userId,
-      name: "Tasks",
-      isDefault: true,
-      sortOrder: 0,
-    });
   }
 }

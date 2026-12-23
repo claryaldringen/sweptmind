@@ -7,6 +7,12 @@ import type { IListGroupRepository } from "@/domain/repositories/list-group.repo
 export class DrizzleListGroupRepository implements IListGroupRepository {
   constructor(private readonly db: Database) {}
 
+  async findById(id: string, userId: string): Promise<ListGroup | undefined> {
+    return this.db.query.listGroups.findFirst({
+      where: and(eq(schema.listGroups.id, id), eq(schema.listGroups.userId, userId)),
+    });
+  }
+
   async findByUser(userId: string): Promise<ListGroup[]> {
     return this.db.query.listGroups.findMany({
       where: eq(schema.listGroups.userId, userId),

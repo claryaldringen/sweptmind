@@ -1,4 +1,4 @@
-import { eq, and } from "drizzle-orm";
+import { eq, and, gt } from "drizzle-orm";
 import type { Database } from "@/server/db";
 import * as schema from "@/server/db/schema";
 import type { ConnectionInvite } from "@/domain/entities/connection-invite";
@@ -24,13 +24,31 @@ export class DrizzleConnectionInviteRepository implements IConnectionInviteRepos
     return invite as ConnectionInvite | undefined;
   }
 
-  async accept(token: string, acceptedByUserId: string): Promise<ConnectionInvite> {
+  async accept(token: string, acceptedByUserId: string): Promise<ConnectionInvite | undefined> {
     const [invite] = await this.db
       .update(schema.connectionInvites)
       .set({ status: "accepted", acceptedByUserId })
-      .where(eq(schema.connectionInvites.token, token))
+      .where(
+        and(
+          eq(schema.connectionInvites.token, token),
+          eq(schema.connectionInvites.status, "pending"),
+          gt(schema.connectionInvites.expiresAt, new Date()),
+        ),
+      )
       .returning();
-    return invite as ConnectionInvite;
+    return invite as ConnectionInvite | undefined;
+  }
+
+  async release(token: string): Promise<void> {
+    await this.db
+      .update(schema.connectionInvites)
+      .set({ status: "pending", acceptedByUserId: null })
+      .where(
+        and(
+          eq(schema.connectionInvites.token, token),
+          eq(schema.connectionInvites.status, "accepted"),
+        ),
+      );
   }
 
   async findByUser(userId: string): Promise<ConnectionInvite[]> {
