@@ -144,11 +144,10 @@ builder.mutationField("disconnectGoogleCalendar", (t) =>
   t.boolean({
     authScopes: { authenticated: true },
     resolve: async (_root, _args, ctx) => {
-      // Clear channel settings (channel will expire on its own since we
-      // don't persist the resourceId needed to call stopChannel)
-      await ctx.services.user.updateGoogleCalendarChannel(ctx.userId!, null, null);
-      await ctx.services.user.updateGoogleCalendarEnabled(ctx.userId!, false);
-      await ctx.services.user.updateGoogleCalendarSyncToken(ctx.userId!, null);
+      await ctx.services.googleCalendar.disconnect(
+        ctx.userId!,
+        `${process.env.AUTH_URL}/api/google-calendar/webhook`,
+      );
       return true;
     },
   }),

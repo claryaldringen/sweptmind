@@ -1,4 +1,4 @@
-import { eq, and, gt, lt } from "drizzle-orm";
+import { eq, and, or, gt, lt, isNull } from "drizzle-orm";
 import type { Database } from "@/server/db";
 import * as schema from "@/server/db/schema";
 import type { User, CreateUserInput, ClientSettings } from "@/domain/entities/user";
@@ -306,19 +306,23 @@ export class DrizzleUserRepository implements IUserRepository {
     });
   }
 
+  /**
+   * Users whose webhook channel has to be (re)registered: it expires before `before`, or
+   * there is none — e.g. after a registration that failed.
+   */
   async findUsersWithExpiringChannels(
     before: Date,
-  ): Promise<Array<{ id: string; googleCalendarChannelId: string }>> {
-    const users = await this.db.query.users.findMany({
+  ): Promise<Array<{ id: string; googleCalendarChannelId: string | null }>> {
+    return this.db.query.users.findMany({
       where: and(
         eq(schema.users.googleCalendarEnabled, true),
-        lt(schema.users.googleCalendarChannelExpiry, before),
+        or(
+          isNull(schema.users.googleCalendarChannelId),
+          isNull(schema.users.googleCalendarChannelExpiry),
+          lt(schema.users.googleCalendarChannelExpiry, before),
+        ),
       ),
       columns: { id: true, googleCalendarChannelId: true },
     });
-    return users.filter(
-      (u): u is { id: string; googleCalendarChannelId: string } =>
-        u.googleCalendarChannelId !== null,
-    );
   }
 }

@@ -6,31 +6,50 @@
  */
 
 import type { GoogleCalendarEventData } from "../ports/google-calendar-client";
-import { computeNextDueDate, parseRecurrence } from "./recurrence";
+import { parseRecurrence } from "./recurrence";
 import { toLocalDateTime } from "./task-notifications";
+import {
+  DEFAULT_EVENT_MINUTES,
+  addDaysNaive,
+  dueDateEndFromCalendar,
+  minutesBetweenNaive,
+  shiftNaive,
+} from "./calendar-time";
+import { resolveSeries } from "./rrule-occurrences";
 
 const DAY_CODES = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
-const DEFAULT_EVENT_MINUTES = 60;
-const MAX_RECURRENCE_STEPS = 5000;
+
+/** Marks a finished task in the calendar; the event itself stays (see `taskToEvent`). */
+export const COMPLETED_PREFIX = "✓ ";
+
+/** Private extended properties SweptMind writes on the events it pushes. */
+export const TASK_ID_PROPERTY = "sweptmindTaskId";
+export const COMPLETED_PROPERTY = "sweptmindCompleted";
+
+export function stripCompletedPrefix(title: string): string {
+  return title.startsWith(COMPLETED_PREFIX) ? title.slice(COMPLETED_PREFIX.length) : title;
+}
 
 function parseRrule(rrule: string): Map<string, string> {
   return new Map(
     rrule
-      .slice("RRULE:".length)
+      .replace(/^RRULE:/i, "")
       .split(";")
-      .map((part) => part.split("=") as [string, string]),
+      .map((part) => part.toUpperCase().split("=") as [string, string]),
   );
 }
 
 /**
- * Google RRULE → SweptMind recurrence. Patterns SweptMind can't express (e.g. "second
- * Tuesday of the month") return null rather than a recurrence on the wrong days.
+ * RRULE → SweptMind recurrence. Patterns SweptMind can't express (e.g. "second Tuesday of
+ * the month") return null rather than a recurrence on the wrong days. UNTIL, COUNT and
+ * EXDATE have no counterpart in a SweptMind recurrence — `eventToTaskFields` applies them
+ * when it places the task.
  */
 export function rruleToRecurrence(
   recurrence: string[] | undefined,
   startDate: string,
 ): string | null {
-  const rrule = recurrence?.find((r) => r.startsWith("RRULE:"));
+  const rrule = recurrence?.find((r) => /^RRULE:/i.test(r));
   if (!rrule) return null;
 
   const rule = parseRrule(rrule);
@@ -38,31 +57,37 @@ export function rruleToRecurrence(
   if (!Number.isInteger(interval) || interval < 1) return null;
   const withInterval = (type: string) => (interval > 1 ? `${type}:${interval}` : type);
   const byDay = rule.get("BYDAY");
+  const startDay = Number(startDate.slice(8, 10));
+  const startMonth = Number(startDate.slice(5, 7));
+  // Clients other than Google spell out the day the series starts on (BYMONTHDAY=15)
+  const onStartDay = !rule.has("BYMONTHDAY") || Number(rule.get("BYMONTHDAY")) === startDay;
 
   switch (rule.get("FREQ")) {
     case "DAILY":
+      if (byDay || rule.has("BYMONTHDAY") || rule.has("BYMONTH")) return null;
       return withInterval("DAILY");
     case "WEEKLY": {
       const days = byDay
         ? byDay.split(",").map((code) => DAY_CODES.indexOf(code.replace(/^[+-]?\d+/, "")))
         : [new Date(`${startDate.slice(0, 10)}T00:00:00Z`).getUTCDay()];
-      if (days.some((d) => d < 0)) return null;
+      if (days.some((d) => d < 0 || Number.isNaN(d))) return null;
       const daysStr = [...new Set(days)].sort((a, b) => a - b).join(",");
       return interval > 1 ? `WEEKLY:${interval}:${daysStr}` : `WEEKLY:${daysStr}`;
     }
     case "MONTHLY":
+      if (byDay || rule.has("BYSETPOS") || rule.has("BYMONTH")) return null;
       if (rule.get("BYMONTHDAY") === "-1") return withInterval("MONTHLY_LAST");
-      if (byDay || rule.has("BYMONTHDAY") || rule.has("BYSETPOS")) return null;
-      return withInterval("MONTHLY");
+      return onStartDay ? withInterval("MONTHLY") : null;
     case "YEARLY":
-      if (byDay || rule.has("BYSETPOS")) return null;
+      if (byDay || rule.has("BYSETPOS") || !onStartDay) return null;
+      if (rule.has("BYMONTH") && Number(rule.get("BYMONTH")) !== startMonth) return null;
       return withInterval("YEARLY");
     default:
       return null;
   }
 }
 
-/** SweptMind recurrence → Google RRULE (the series starts on the task's due date). */
+/** SweptMind recurrence → RRULE (the series starts on the task's due date). */
 export function recurrenceToRrule(recurrence: string): string[] | null {
   const parsed = parseRecurrence(recurrence);
   if (!parsed) return null;
@@ -105,39 +130,25 @@ export interface EventTaskFields {
   recurrence: string | null;
 }
 
-function minutesBetween(fromNaive: string, toNaive: string): number {
-  return (Date.parse(`${toNaive}:00Z`) - Date.parse(`${fromNaive}:00Z`)) / 60_000;
-}
-
-function shiftNaive(value: string, minutes: number): string {
-  const hasTime = value.includes("T");
-  const base = hasTime ? `${value}:00Z` : `${value}T00:00:00Z`;
-  const shifted = new Date(Date.parse(base) + minutes * 60_000).toISOString();
-  return hasTime ? shifted.slice(0, 16) : shifted.slice(0, 10);
-}
-
-/** First occurrence of the series on or after `floorDate` (YYYY-MM-DD). */
-function rollForward(recurrence: string, dueDate: string, floorDate: string): string {
-  let current = dueDate;
-  for (let i = 0; i < MAX_RECURRENCE_STEPS && current.slice(0, 10) < floorDate; i++) {
-    const next = computeNextDueDate(recurrence, current);
-    if (!next) break;
-    current = next;
-  }
-  return current;
+/** Task fields plus where the event really ends (inclusive day for an all-day event). */
+export interface MappedEvent {
+  fields: EventTaskFields;
+  eventEnd: string;
 }
 
 /**
- * Task fields for an event. A recurring series is moved to its first occurrence on or
- * after `floorDate` (today for new tasks, the task's current occurrence for updates).
+ * Maps an event to a task. A recurring series is placed on its first occurrence on or
+ * after `floorDate` (today for new tasks, the task's current occurrence for updates), also
+ * when SweptMind can't express its rule — then the task is a one-off on that date. A
+ * series that has run out (UNTIL / COUNT) sits on its last occurrence without recurrence.
  */
-export function eventToTaskFields(
+export function mapEvent(
   event: GoogleCalendarEventData,
   timeZone: string,
   floorDate: string,
-): EventTaskFields {
+): MappedEvent {
   let dueDate: string;
-  let dueDateEnd: string | null;
+  let eventEnd: string;
 
   if ("dateTime" in event.start && event.start.dateTime) {
     dueDate = toLocalDateTime(new Date(event.start.dateTime), timeZone).dateTime;
@@ -145,34 +156,51 @@ export function eventToTaskFields(
       "dateTime" in event.end && event.end.dateTime
         ? toLocalDateTime(new Date(event.end.dateTime), timeZone).dateTime
         : null;
-    // The app's default length isn't an explicit end
-    dueDateEnd = end && minutesBetween(dueDate, end) !== DEFAULT_EVENT_MINUTES ? end : null;
+    eventEnd = end && end >= dueDate ? end : shiftNaive(dueDate, DEFAULT_EVENT_MINUTES);
   } else {
     dueDate = "date" in event.start ? event.start.date : "";
     // Google's all-day end is exclusive
-    const end = "date" in event.end && event.end.date ? shiftNaive(event.end.date, -24 * 60) : null;
-    dueDateEnd = end && end > dueDate ? end : null;
+    const end = "date" in event.end && event.end.date ? addDaysNaive(event.end.date, -1) : null;
+    eventEnd = end && end > dueDate ? end : dueDate;
   }
 
-  const recurrence = rruleToRecurrence(event.recurrence, dueDate);
-  if (recurrence) {
-    const rolled = rollForward(recurrence, dueDate, floorDate);
-    if (rolled !== dueDate) {
-      if (dueDateEnd) dueDateEnd = shiftNaive(dueDateEnd, minutesBetweenAny(dueDate, rolled));
-      dueDate = rolled;
+  let recurrence: string | null = null;
+  const isSeries = event.recurrence?.some((line) => /^RRULE:/i.test(line)) ?? false;
+  if (isSeries && dueDate) {
+    const expressible = rruleToRecurrence(event.recurrence, dueDate);
+    const position = resolveSeries(event.recurrence, dueDate, timeZone, floorDate);
+    // A rule that can't be followed at all: better today than its start years ago
+    const date =
+      position?.date ?? (dueDate.slice(0, 10) < floorDate ? floorDate : dueDate.slice(0, 10));
+    recurrence = position && !position.isLast ? expressible : null;
+
+    const moved = minutesBetweenNaive(dueDate.slice(0, 10), date);
+    if (moved !== 0) {
+      dueDate = shiftNaive(dueDate, moved);
+      eventEnd = shiftNaive(eventEnd, moved);
     }
   }
 
+  const completed = event.extendedProperties?.private?.[COMPLETED_PROPERTY] === "1";
+  // Google lets an event have no title; a task needs one
+  const summary = event.summary || "(no title)";
+
   return {
-    title: event.summary,
-    notes: event.description ?? null,
-    dueDate,
-    dueDateEnd,
-    recurrence,
+    fields: {
+      title: completed ? stripCompletedPrefix(summary) : summary,
+      notes: event.description || null,
+      dueDate,
+      dueDateEnd: dueDateEndFromCalendar({ start: dueDate, end: eventEnd }, null, timeZone),
+      recurrence,
+    },
+    eventEnd,
   };
 }
 
-function minutesBetweenAny(from: string, to: string): number {
-  const normalize = (v: string) => (v.includes("T") ? v : `${v}T00:00`);
-  return minutesBetween(normalize(from), normalize(to));
+export function eventToTaskFields(
+  event: GoogleCalendarEventData,
+  timeZone: string,
+  floorDate: string,
+): EventTaskFields {
+  return mapEvent(event, timeZone, floorDate).fields;
 }

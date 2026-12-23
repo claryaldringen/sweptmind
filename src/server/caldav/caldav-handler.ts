@@ -1,6 +1,8 @@
-import type { CalendarService } from "@/domain/services/calendar.service";
+import { taskMatchesCalendarScope, type CalendarService } from "@/domain/services/calendar.service";
 import type { IUserRepository } from "@/domain/repositories/user.repository";
-import { taskToVevent, veventToTaskData } from "./ical-converter";
+import type { CalendarTask } from "@/domain/repositories/calendar-sync.repository";
+import type { Task } from "@/domain/entities/task";
+import { buildCalendar, taskToVevent, veventToTaskData } from "./ical-converter";
 import {
   buildPropfindResponse,
   buildMultistatus,
@@ -12,6 +14,19 @@ interface CalDavUser {
   calendarSyncAll: boolean;
   calendarSyncDateRange: boolean;
   calendarTargetListId: string | null;
+  timeZone: string | null;
+}
+
+/** Preconditions of a PUT (RFC 7232). */
+export interface PutConditions {
+  ifMatch?: string | null;
+  ifNoneMatch?: string | null;
+}
+
+/** Does an If-Match / If-None-Match header value cover the entity tag? */
+function etagListed(header: string, etag: string): boolean {
+  const weakless = (value: string) => value.trim().replace(/^W\//, "");
+  return header.split(",").some((value) => value.trim() === "*" || weakless(value) === etag);
 }
 
 export class CalDavHandler {
@@ -28,10 +43,27 @@ export class CalDavHandler {
       calendarSyncAll: user.calendarSyncAll,
       calendarSyncDateRange: user.calendarSyncDateRange,
       calendarTargetListId: user.calendarTargetListId,
+      timeZone: await this.userRepo.getTimeZone(user.id),
     };
   }
 
-  async handlePropfind(token: string, path: string): Promise<{ status: number; body: string }> {
+  private calendarTasks(user: CalDavUser): Promise<CalendarTask[]> {
+    return this.calendarService.getCalendarTasks(
+      user.id,
+      user.calendarSyncAll,
+      user.calendarSyncDateRange,
+    );
+  }
+
+  private calendarData(user: CalDavUser, task: Task, icalUid: string): string {
+    return buildCalendar([taskToVevent(task, icalUid, { timeZone: user.timeZone })]);
+  }
+
+  async handlePropfind(
+    token: string,
+    path: string,
+    user?: CalDavUser,
+  ): Promise<{ status: number; body: string }> {
     const base = `/api/caldav/${token}`;
 
     if (path === "/" || path === "") {
@@ -63,13 +95,17 @@ export class CalDavHandler {
     }
 
     if (path === "/calendars/tasks/" || path === "/calendars/tasks") {
+      // The ctag changes only when a task does — clients poll it to skip a full REPORT
+      const version = user
+        ? this.calendarService.collectionVersion(await this.calendarTasks(user))
+        : String(Date.now());
       return {
         status: 207,
         body: buildPropfindResponse(`${base}/calendars/tasks/`, {
           displayname: "SweptMind Tasks",
           "resourcetype-calendar": "true",
           "supported-calendar-component-set": "VEVENT",
-          getctag: `"${Date.now()}"`,
+          getctag: `"${version}"`,
         }),
       };
     }
@@ -83,49 +119,40 @@ export class CalDavHandler {
     body: string,
   ): Promise<{ status: number; body: string }> {
     const base = `/api/caldav/${token}`;
-    const tasks = await this.calendarService.getSyncableTasks(
-      user.id,
-      user.calendarSyncAll,
-      user.calendarSyncDateRange,
-    );
-    const isMultiget = body.includes("calendar-multiget");
+    // One query for the tasks together with their UIDs
+    const tasks = await this.calendarTasks(user);
+    const hrefOf = (item: CalendarTask) =>
+      `${base}/calendars/tasks/${item.icalUid ?? item.task.id}.ics`;
 
-    if (isMultiget) {
-      const hrefRegex = /<d:href>([^<]+)<\/d:href>/gi;
-      const requestedHrefs: string[] = [];
-      let match;
-      while ((match = hrefRegex.exec(body)) !== null) {
-        requestedHrefs.push(match[1]);
+    if (body.includes("calendar-multiget")) {
+      // Any namespace prefix; clients send the hrefs percent-encoded or not
+      const requested = new Set<string>();
+      for (const match of body.matchAll(/<(?:[\w-]+:)?href[^>]*>([^<]+)<\/(?:[\w-]+:)?href>/gi)) {
+        const href = match[1].trim();
+        requested.add(href);
+        try {
+          requested.add(decodeURIComponent(href));
+        } catch {
+          // not percent-encoded
+        }
       }
 
-      const items: { href: string; etag: string; calendarData: string }[] = [];
-      for (const task of tasks) {
-        const syncEntry = await this.calendarService.getSyncEntry(task.id);
-        const icalUid = syncEntry?.icalUid ?? task.id;
-        const href = `${base}/calendars/tasks/${icalUid}.ics`;
-        if (requestedHrefs.length > 0 && !requestedHrefs.includes(href)) continue;
-        const vevent = taskToVevent(task, icalUid);
-        const calendarData = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SweptMind//CalDAV//EN\r\n${vevent}\r\nEND:VCALENDAR`;
-        const etag = this.calendarService.generateEtag(task);
-        items.push({ href, etag, calendarData });
-      }
+      const items = tasks
+        .filter((item) => requested.size === 0 || requested.has(hrefOf(item)))
+        .map((item) => ({
+          href: hrefOf(item),
+          etag: this.calendarService.generateEtag(item.task),
+          calendarData: this.calendarData(user, item.task, item.icalUid ?? item.task.id),
+        }));
 
-      return {
-        status: 207,
-        body: buildCalendarMultigetResponse(items),
-      };
+      return { status: 207, body: buildCalendarMultigetResponse(items) };
     }
 
     // calendar-query: return hrefs + etags
-    const items: { href: string; etag: string }[] = [];
-    for (const task of tasks) {
-      const syncEntry = await this.calendarService.getSyncEntry(task.id);
-      const icalUid = syncEntry?.icalUid ?? task.id;
-      items.push({
-        href: `${base}/calendars/tasks/${icalUid}.ics`,
-        etag: this.calendarService.generateEtag(task),
-      });
-    }
+    const items = tasks.map((item) => ({
+      href: hrefOf(item),
+      etag: this.calendarService.generateEtag(item.task),
+    }));
 
     return { status: 207, body: buildMultistatus(items) };
   }
@@ -135,24 +162,18 @@ export class CalDavHandler {
     user: CalDavUser,
     icalUid: string,
   ): Promise<{ status: number; body: string; etag?: string }> {
-    const syncEntry = await this.calendarService.getSyncEntryByIcalUid(user.id, icalUid);
-    const taskId = syncEntry?.taskId ?? icalUid;
-    const tasks = await this.calendarService.getSyncableTasks(
-      user.id,
-      user.calendarSyncAll,
-      user.calendarSyncDateRange,
-    );
-    const task = tasks.find((t) => t.id === taskId);
-    if (!task) return { status: 404, body: "Not Found" };
-
-    const uid = syncEntry?.icalUid ?? task.id;
-    const vevent = taskToVevent(task, uid);
-    const calendarData = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SweptMind//CalDAV//EN\r\n${vevent}\r\nEND:VCALENDAR`;
+    const found = await this.calendarService.findTaskByIcalUid(user.id, icalUid);
+    if (
+      !found ||
+      !taskMatchesCalendarScope(found.task, user.calendarSyncAll, user.calendarSyncDateRange)
+    ) {
+      return { status: 404, body: "Not Found" };
+    }
 
     return {
       status: 200,
-      body: calendarData,
-      etag: this.calendarService.generateEtag(task),
+      body: this.calendarData(user, found.task, found.syncEntry?.icalUid ?? found.task.id),
+      etag: this.calendarService.generateEtag(found.task),
     };
   }
 
@@ -161,30 +182,35 @@ export class CalDavHandler {
     user: CalDavUser,
     icalUid: string,
     body: string,
-    ifMatch?: string | null,
+    { ifMatch, ifNoneMatch }: PutConditions = {},
   ): Promise<{ status: number; body: string; etag?: string }> {
-    const data = veventToTaskData(body);
+    const data = veventToTaskData(body, { timeZone: user.timeZone });
     if (!data) return { status: 400, body: "Invalid iCal data" };
 
     if (!user.calendarTargetListId) {
       return { status: 400, body: "No target list configured" };
     }
 
-    if (ifMatch) {
-      const existing = await this.calendarService.getSyncEntryByIcalUid(user.id, data.icalUid);
-      if (existing && existing.etag !== ifMatch) {
-        return { status: 412, body: "Precondition Failed" };
-      }
+    // Compared with the ETag the client was actually served (derived from the task), so an
+    // edit made in the app in the meantime is detected — and only such an edit
+    const existing = await this.calendarService.findTaskByIcalUid(user.id, data.icalUid);
+    const currentEtag = existing ? this.calendarService.generateEtag(existing.task) : null;
+    if (ifMatch && (!currentEtag || !etagListed(ifMatch, currentEtag))) {
+      return { status: 412, body: "Precondition Failed" };
+    }
+    if (ifNoneMatch && currentEtag && etagListed(ifNoneMatch, currentEtag)) {
+      return { status: 412, body: "Precondition Failed" };
     }
 
-    const { task } = await this.calendarService.upsertFromIcal(
+    const { task, created } = await this.calendarService.upsertFromIcal(
       user.id,
       user.calendarTargetListId,
       data,
+      user.timeZone,
     );
 
     return {
-      status: 201,
+      status: created ? 201 : 204,
       body: "",
       etag: this.calendarService.generateEtag(task),
     };

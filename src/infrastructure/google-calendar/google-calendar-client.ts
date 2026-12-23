@@ -1,19 +1,13 @@
 import { db } from "@/server/db";
 import * as schema from "@/server/db/schema/auth";
 import { eq, and } from "drizzle-orm";
+import type { GoogleCalendarEventData } from "@/domain/ports/google-calendar-client";
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
-export interface GoogleCalendarEvent {
-  id?: string;
-  summary: string;
-  description?: string;
-  start: { dateTime: string; timeZone?: string } | { date: string };
-  end: { dateTime: string; timeZone?: string } | { date: string };
-  status?: string;
-}
+export type GoogleCalendarEvent = GoogleCalendarEventData;
 
 export interface GoogleEventsListResponse {
   items: GoogleCalendarEvent[];
@@ -31,6 +25,10 @@ export interface GoogleTokens {
 // ---------------------------------------------------------------------------
 
 const CALENDAR_BASE_URL = "https://www.googleapis.com/calendar/v3";
+/** No call to Google may hang a request or a cron run. */
+const REQUEST_TIMEOUT_MS = 15_000;
+/** A listing that never ends would be a bug on either side; 100 pages = 250 000 events. */
+const MAX_LIST_PAGES = 100;
 
 // ---------------------------------------------------------------------------
 // Token management
@@ -60,6 +58,7 @@ async function refreshAccessToken(
       refresh_token: refreshToken,
       grant_type: "refresh_token",
     }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
 
   if (!res.ok) {
@@ -111,6 +110,7 @@ async function calendarFetch(
 
   const res = await fetch(`${CALENDAR_BASE_URL}${path}`, {
     ...options,
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     headers: {
       ...options.headers,
       Authorization: `Bearer ${token}`,
@@ -139,11 +139,14 @@ export async function insertEvent(
   userId: string,
   calendarId: string,
   event: GoogleCalendarEvent,
-): Promise<GoogleCalendarEvent> {
+): Promise<GoogleCalendarEvent | null> {
   const res = await calendarFetch(userId, `/calendars/${encodeURIComponent(calendarId)}/events`, {
     method: "POST",
     body: JSON.stringify(event),
   });
+
+  // 409 — an event with the requested id already exists (also a deleted one)
+  if (res.status === 409 && event.id) return null;
 
   if (!res.ok) {
     const text = await res.text();
@@ -158,7 +161,7 @@ export async function patchEvent(
   calendarId: string,
   eventId: string,
   event: Partial<GoogleCalendarEvent>,
-): Promise<GoogleCalendarEvent> {
+): Promise<GoogleCalendarEvent | null> {
   const res = await calendarFetch(
     userId,
     `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`,
@@ -168,9 +171,31 @@ export async function patchEvent(
     },
   );
 
+  if (res.status === 404 || res.status === 410) return null;
+
   if (!res.ok) {
     const text = await res.text();
     throw new Error(`patchEvent failed (${res.status}): ${text}`);
+  }
+
+  return res.json();
+}
+
+export async function getEvent(
+  userId: string,
+  calendarId: string,
+  eventId: string,
+): Promise<GoogleCalendarEvent | null> {
+  const res = await calendarFetch(
+    userId,
+    `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`,
+  );
+
+  if (res.status === 404 || res.status === 410) return null;
+
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`getEvent failed (${res.status}): ${text}`);
   }
 
   return res.json();
@@ -210,26 +235,33 @@ export async function listEvents(
   }
   params.set("maxResults", "2500");
 
-  const res = await calendarFetch(
-    userId,
-    `/calendars/${encodeURIComponent(calendarId)}/events?${params.toString()}`,
-  );
+  const items: GoogleCalendarEvent[] = [];
 
-  // 410 Gone → syncToken expired, do full sync
-  if (res.status === 410 && syncToken) {
-    return listEvents(userId, calendarId);
+  // The sync token comes only with the last page — every page has to be read to get it
+  for (let page = 0; page < MAX_LIST_PAGES; page++) {
+    const res = await calendarFetch(
+      userId,
+      `/calendars/${encodeURIComponent(calendarId)}/events?${params.toString()}`,
+    );
+
+    // 410 Gone → syncToken expired, do full sync
+    if (res.status === 410 && syncToken) {
+      return listEvents(userId, calendarId);
+    }
+
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(`listEvents failed (${res.status}): ${text}`);
+    }
+
+    const data = await res.json();
+    items.push(...(data.items ?? []));
+
+    if (!data.nextPageToken) return { items, nextSyncToken: data.nextSyncToken };
+    params.set("pageToken", data.nextPageToken);
   }
 
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`listEvents failed (${res.status}): ${text}`);
-  }
-
-  const data = await res.json();
-  return {
-    items: data.items ?? [],
-    nextSyncToken: data.nextSyncToken,
-  };
+  throw new Error(`listEvents: more than ${MAX_LIST_PAGES} pages for user ${userId}`);
 }
 
 export async function watchEvents(
@@ -238,7 +270,7 @@ export async function watchEvents(
   channelId: string,
   webhookUrl: string,
   token?: string,
-): Promise<{ expiration: string }> {
+): Promise<{ expiration: string; resourceId?: string }> {
   const body: Record<string, string> = {
     id: channelId,
     type: "web_hook",
@@ -263,7 +295,7 @@ export async function watchEvents(
   }
 
   const data = await res.json();
-  return { expiration: data.expiration };
+  return { expiration: data.expiration, resourceId: data.resourceId };
 }
 
 export async function stopChannel(
@@ -284,4 +316,15 @@ export async function stopChannel(
     const text = await res.text();
     console.warn(`stopChannel warning (${res.status}): ${text}`);
   }
+}
+
+/**
+ * Forgets the Google tokens of a user who disconnected the calendar. The account row stays —
+ * signing in with Google doesn't need the tokens.
+ */
+export async function clearTokens(userId: string): Promise<void> {
+  await db
+    .update(schema.accounts)
+    .set({ access_token: null, refresh_token: null, expires_at: null, scope: null })
+    .where(and(eq(schema.accounts.userId, userId), eq(schema.accounts.provider, "google")));
 }
