@@ -1,0 +1,113 @@
+import { ApolloLink, Observable } from "@apollo/client";
+import { print } from "graphql";
+import { isConnectivityError } from "./errors";
+import { REPLAY_CONTEXT_KEY } from "./sync-manager";
+
+interface QueueTarget {
+  shouldQueue(): boolean;
+  enqueue(
+    operationName: string,
+    documentStr: string,
+    variables: Record<string, unknown>,
+  ): Promise<void>;
+}
+
+/**
+ * Mutations that must not be replayed later: the caller needs the real answer
+ * right away (payment, tokens, invitations, AI, import) or they are irreversible.
+ * Offline they fail with a network error like any other request.
+ */
+export const NEVER_QUEUED_MUTATIONS: ReadonlySet<string> = new Set([
+  "Register",
+  "DeleteAccount",
+  "CreateCheckoutSession",
+  "CreateCustomerPortalSession",
+  "VerifyBankPayment",
+  "GenerateBankTransferQR",
+  "CreateApiToken",
+  "RevokeApiToken",
+  "GetCalendarToken",
+  "RegenerateCalendarToken",
+  "DisconnectGoogleCalendar",
+  "CreateConnectionInvite",
+  "CreateConnectionInviteFromTask",
+  "AcceptConnectionInvite",
+  "CancelConnectionInvite",
+  "Disconnect",
+  "AnalyzeTask",
+  "ImportTasks",
+  "RegisterAttachment",
+]);
+
+function isMutation(operation: ApolloLink.Operation): boolean {
+  return operation.query.definitions.some(
+    (d) => d.kind === "OperationDefinition" && d.operation === "mutation",
+  );
+}
+
+const IGNORE = {};
+
+/** The mutation's optimisticResponse, as Apollo passes it down in the context. */
+function optimisticData(operation: ApolloLink.Operation): Record<string, unknown> | null {
+  const optimistic: unknown = operation.getContext().optimisticResponse;
+  if (!optimistic) return null;
+  if (typeof optimistic !== "function") return optimistic as Record<string, unknown>;
+  try {
+    const value = optimistic(operation.variables, { IGNORE });
+    return value && value !== IGNORE ? (value as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Queues mutations that cannot reach the server – offline, behind older queued
+ * mutations, or when the request fails on the way – and answers them with their
+ * optimistic response. Apollo then writes that response into the cache as the
+ * mutation result (and runs `update`), so the change stays visible and persisted
+ * until the replay brings the real server state.
+ */
+export function createOfflineLink(sync: QueueTarget): ApolloLink {
+  return new ApolloLink((operation, forward) => {
+    if (
+      !isMutation(operation) ||
+      operation.getContext()[REPLAY_CONTEXT_KEY] ||
+      NEVER_QUEUED_MUTATIONS.has(operation.operationName ?? "")
+    ) {
+      return forward(operation);
+    }
+
+    const queue = (): ApolloLink.Result => {
+      void sync.enqueue(
+        operation.operationName || "UnknownMutation",
+        print(operation.query),
+        operation.variables,
+      );
+      return { data: optimisticData(operation) };
+    };
+
+    if (sync.shouldQueue()) {
+      return new Observable((observer) => {
+        observer.next(queue());
+        observer.complete();
+      });
+    }
+
+    return new Observable((observer) => {
+      const subscription = forward(operation).subscribe({
+        next: (value) => observer.next(value),
+        error: (error) => {
+          // navigator.onLine said yes, the network said no
+          if (isConnectivityError(error)) {
+            observer.next(queue());
+            observer.complete();
+          } else {
+            observer.error(error);
+          }
+        },
+        complete: () => observer.complete(),
+      });
+      return () => subscription.unsubscribe();
+    });
+  });
+}

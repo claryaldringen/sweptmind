@@ -166,7 +166,7 @@ src/
 ### Fáze 1 (aktuální): PWA
 - Responsivní UI (sidebar → drawer na mobilu)
 - PWA manifest, ikony, service worker (Serwist)
-- Offline režim (Apollo cache persistence v IndexedDB, retry link, optimistic UI)
+- Offline režim: Apollo cache se ukládá do IndexedDB (`src/lib/apollo/cache-persistence.ts`, obnova je asynchronní – `AppDataProvider` na ni čeká přes `useCacheReady()`), retry link opakuje jen dotazy, mutace bez spojení jdou do fronty v IndexedDB a do cache se zapíše jejich `optimisticResponse` (`offline-link.ts`, `sync-manager.ts` – přehrání po startu i po připojení, mutace odmítnuté serverem se zahodí a uživatel dostane hlášku). Při odhlášení volat `clearClientData()` z `src/lib/apollo/clear-client-data.ts`
 - Push notifikace (Web Push API, VAPID, systemd timer)
 
 ### Fáze 2 (implementováno): Capacitor + Electron

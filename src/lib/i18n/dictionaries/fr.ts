@@ -179,6 +179,9 @@ export const fr: Dictionary = {
     syncing: "Synchronisation… ({count})",
     syncError: "Échec de la synchronisation",
     pendingChanges: "{count} modifications en attente",
+    syncFailedChanges:
+      "Certaines modifications hors ligne n’ont pas pu être enregistrées ({count})",
+    syncFailedDismiss: "Fermer",
   },
   landing: {
     tagline:

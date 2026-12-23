@@ -1,6 +1,6 @@
-import { get, set } from "idb-keyval";
+import { get, set, update } from "idb-keyval";
 
-const QUEUE_KEY = "sweptmind-mutation-queue";
+export const QUEUE_KEY = "sweptmind-mutation-queue";
 
 export interface QueuedMutation {
   id: string;
@@ -16,41 +16,51 @@ interface EnqueueInput {
   documentStr: string;
 }
 
+/**
+ * Offline mutation queue in IndexedDB.
+ *
+ * Every change is a single atomic read-modify-write (`update` runs in one
+ * IndexedDB transaction, so other tabs cannot interleave), and changes made in
+ * this tab are chained so they land in the order they were requested.
+ */
 export class MutationQueue {
-  private async load(): Promise<QueuedMutation[]> {
-    return (await get(QUEUE_KEY)) ?? [];
+  private tail: Promise<unknown> = Promise.resolve();
+
+  private serialize<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.tail.then(task, task);
+    this.tail = run.catch(() => {});
+    return run;
   }
 
-  private async save(queue: QueuedMutation[]): Promise<void> {
-    await set(QUEUE_KEY, queue);
+  private mutate(change: (queue: QueuedMutation[]) => QueuedMutation[]): Promise<void> {
+    return this.serialize(() =>
+      update<QueuedMutation[]>(QUEUE_KEY, (queue) => change(queue ?? [])),
+    );
   }
 
   async enqueue(input: EnqueueInput): Promise<QueuedMutation> {
-    const queue = await this.load();
     const entry: QueuedMutation = {
       id: crypto.randomUUID(),
       ...input,
       timestamp: Date.now(),
     };
-    queue.push(entry);
-    await this.save(queue);
+    await this.mutate((queue) => [...queue, entry]);
     return entry;
   }
 
   async remove(id: string): Promise<void> {
-    const queue = await this.load();
-    await this.save(queue.filter((m) => m.id !== id));
+    await this.mutate((queue) => queue.filter((m) => m.id !== id));
   }
 
   async getAll(): Promise<QueuedMutation[]> {
-    return this.load();
+    return (await get<QueuedMutation[]>(QUEUE_KEY)) ?? [];
   }
 
   async count(): Promise<number> {
-    return (await this.load()).length;
+    return (await this.getAll()).length;
   }
 
   async clear(): Promise<void> {
-    await this.save([]);
+    await this.serialize(() => set(QUEUE_KEY, []));
   }
 }

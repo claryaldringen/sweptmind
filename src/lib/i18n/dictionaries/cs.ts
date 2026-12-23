@@ -172,6 +172,8 @@ export const cs: Dictionary = {
     syncing: "Synchronizuji… ({count})",
     syncError: "Synchronizace selhala",
     pendingChanges: "{count} neuložených změn",
+    syncFailedChanges: "Některé offline změny se nepodařilo uložit ({count})",
+    syncFailedDismiss: "Zavřít",
   },
   landing: {
     tagline: "Organizuj se, zvládej věci. GTD-inspirovaná aplikace na správu úkolů.",
