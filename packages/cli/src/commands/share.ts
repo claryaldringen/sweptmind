@@ -79,7 +79,7 @@ export function registerShareCommands(program: Command): void {
     .description("Zrušit propojení")
     .option("--json", "JSON výstup")
     .action(async (connectedUserId: string, opts: OutputOptions) => {
-      await gql(`mutation($connectedUserId: ID!) { disconnect(connectedUserId: $connectedUserId) }`, { connectedUserId });
+      await gql(`mutation($connectedUserId: String!) { disconnect(connectedUserId: $connectedUserId) }`, { connectedUserId });
       if (shouldOutputJSON(opts)) { json({ disconnected: true, connectedUserId }); return; }
       success("Propojení zrušeno");
     });

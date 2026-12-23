@@ -1,14 +1,33 @@
 import { Command } from "commander";
-import { setConfig } from "../lib/config.js";
+import { getApiUrl, getStoredToken, setConfig } from "../lib/config.js";
 import { startOAuthFlow } from "../lib/auth.js";
 import { gql } from "../lib/client.js";
-import {
-  success,
-  error,
-  json,
-  shouldOutputJSON,
-  type OutputOptions,
-} from "../lib/output.js";
+import { success, error, json, shouldOutputJSON, type OutputOptions } from "../lib/output.js";
+
+/**
+ * Asks the server to revoke the token it is called with. Returns false when the server
+ * could not be reached or refused; an already invalid token counts as revoked.
+ */
+async function revokeStoredToken(token: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${getApiUrl()}/api/graphql`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify({ query: "mutation { revokeCurrentApiToken }" }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) return false;
+    const body = (await res.json()) as {
+      data?: { revokeCurrentApiToken?: boolean } | null;
+      errors?: { extensions?: { code?: string } }[];
+    };
+    if (body.data?.revokeCurrentApiToken === true) return true;
+    // The server no longer knows the token — nothing left to revoke
+    return body.errors?.some((e) => e.extensions?.code === "UNAUTHENTICATED") ?? false;
+  } catch {
+    return false;
+  }
+}
 
 export function registerAuthCommands(program: Command): void {
   program
@@ -28,9 +47,7 @@ export function registerAuthCommands(program: Command): void {
         setConfig("token", token);
         success("Přihlášení úspěšné!");
       } catch (err) {
-        error(
-          `Přihlášení selhalo: ${err instanceof Error ? err.message : "Unknown error"}`,
-        );
+        error(`Přihlášení selhalo: ${err instanceof Error ? err.message : "Unknown error"}`);
         process.exit(1);
       }
     });
@@ -38,9 +55,24 @@ export function registerAuthCommands(program: Command): void {
   program
     .command("logout")
     .description("Odhlásit se")
-    .action(() => {
+    .action(async () => {
+      const token = getStoredToken();
+      if (!token) {
+        success("Odhlášen.");
+        return;
+      }
+
+      // Revoke the token on the server first, so a copy of it is worthless afterwards
+      const revoked = await revokeStoredToken(token);
       setConfig("token", "");
-      success("Odhlášen.");
+      if (revoked) {
+        success("Odhlášen.");
+      } else {
+        success("Odhlášen z tohoto počítače.");
+        error(
+          "Token se nepodařilo odvolat na serveru – odvolej ho v Nastavení → API tokeny na webu.",
+        );
+      }
     });
 
   program
