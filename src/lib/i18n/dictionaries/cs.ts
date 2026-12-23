@@ -360,7 +360,12 @@ export const cs: Dictionary = {
     done: "Hotovo, vracím tě do aplikace SweptMind.",
     openApp: "Otevřít SweptMind",
     expired: "Přihlášení vypršelo. Zkus to znovu v aplikaci.",
-    account: "Účet: {email}",
+    confirm: "Přihlásit se do aplikace SweptMind jako {account}?",
+    confirmHint:
+      "Pokračuj jen tehdy, pokud jsi přihlášení právě spustil v aplikaci SweptMind na tomto zařízení.",
+    continue: "Pokračovat",
+    cancel: "Zrušit",
+    cancelled: "Přihlášení zrušeno. Okno můžeš zavřít.",
     otherAccount: "Použít jiný účet",
   },
   androidApp: {

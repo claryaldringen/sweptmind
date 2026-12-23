@@ -13,6 +13,15 @@ import kotlin.concurrent.thread
 
 data class NotificationText(val title: String, val body: String, val url: String?)
 
+/** The server's answer: the reminders that should exist now, or that nobody is signed in. */
+sealed class GeofenceCheck {
+    /** Notification text per geofence identifier; a missing place has nothing to announce. */
+    data class Current(val texts: Map<String, NotificationText>) : GeofenceCheck()
+
+    /** HTTP 401 — the session is gone, so are the reminders. */
+    object SignedOut : GeofenceCheck()
+}
+
 /**
  * Asks the server which location reminders should exist right now. The registered geofences
  * only change while the app runs, so a task completed on another device would otherwise keep
@@ -28,8 +37,8 @@ object GeofenceVerifier {
     data class Request(val url: String, val cookie: String?, val language: String, val today: String)
 
     /** [fetch] that gives up (→ null) after [deadlineMs], whatever is hanging. */
-    fun fetchWithin(request: Request, deadlineMs: Long = DEADLINE_MS): Map<String, NotificationText>? {
-        val task = FutureTask<Map<String, NotificationText>?>(Callable { fetch(request) })
+    fun fetchWithin(request: Request, deadlineMs: Long = DEADLINE_MS): GeofenceCheck? {
+        val task = FutureTask<GeofenceCheck?>(Callable { fetch(request) })
         thread(isDaemon = true, name = "GeofenceFetch") { task.run() }
         return try {
             task.get(deadlineMs, TimeUnit.MILLISECONDS)
@@ -41,11 +50,10 @@ object GeofenceVerifier {
     }
 
     /**
-     * Notification text per geofence identifier — empty when signed out (nothing to remind
-     * of) — or null when the server couldn't say (offline, error); the caller then falls back
-     * to the registered text.
+     * The server's answer, or null when it couldn't say (offline, error); the caller then
+     * falls back to the registered text.
      */
-    fun fetch(request: Request): Map<String, NotificationText>? {
+    fun fetch(request: Request): GeofenceCheck? {
         var connection: HttpURLConnection? = null
         return try {
             val separator = if (request.url.contains('?')) '&' else '?'
@@ -59,8 +67,10 @@ object GeofenceVerifier {
                 request.cookie?.let { setRequestProperty("Cookie", it) }
             }
             when (val status = connection.responseCode) {
-                HttpURLConnection.HTTP_OK -> parse(connection.inputStream.bufferedReader().use { it.readText() })
-                HttpURLConnection.HTTP_UNAUTHORIZED -> emptyMap()
+                HttpURLConnection.HTTP_OK ->
+                    parse(connection.inputStream.bufferedReader().use { it.readText() })
+                        ?.let { GeofenceCheck.Current(it) }
+                HttpURLConnection.HTTP_UNAUTHORIZED -> GeofenceCheck.SignedOut
                 else -> {
                     Log.w(GeofenceManager.TAG, "Geofence check: HTTP $status")
                     null

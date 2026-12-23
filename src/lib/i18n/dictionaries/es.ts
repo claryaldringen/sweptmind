@@ -368,7 +368,12 @@ export const es: Dictionary = {
     done: "Listo, volviendo a la app SweptMind.",
     openApp: "Abrir SweptMind",
     expired: "El inicio de sesión ha caducado. Inténtalo de nuevo desde la app.",
-    account: "Cuenta: {email}",
+    confirm: "¿Iniciar sesión en la app SweptMind como {account}?",
+    confirmHint:
+      "Continúa solo si acabas de iniciar el acceso desde la app SweptMind en este dispositivo.",
+    continue: "Continuar",
+    cancel: "Cancelar",
+    cancelled: "Inicio de sesión cancelado. Puedes cerrar esta ventana.",
     otherAccount: "Usar otra cuenta",
   },
   androidApp: {

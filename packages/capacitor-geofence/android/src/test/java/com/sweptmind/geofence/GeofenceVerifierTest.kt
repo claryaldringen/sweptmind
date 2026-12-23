@@ -62,7 +62,9 @@ class GeofenceVerifierTest {
         val result = GeofenceVerifier.fetch(request())
 
         assertEquals(
-            mapOf("location:zizkov:5000" to NotificationText("Žižkov", "Schůzka", "/context")),
+            GeofenceCheck.Current(
+                mapOf("location:zizkov:5000" to NotificationText("Žižkov", "Schůzka", "/context")),
+            ),
             result,
         )
         assertEquals("authjs.session-token=abc", receivedHeaders["cookie"])
@@ -72,19 +74,25 @@ class GeofenceVerifierTest {
 
     @Test
     fun `an empty list means no place should notify`() {
-        assertEquals(emptyMap<String, NotificationText>(), GeofenceVerifier.fetch(request()))
+        assertEquals(GeofenceCheck.Current(emptyMap()), GeofenceVerifier.fetch(request()))
     }
 
     @Test
-    fun `signed out means nothing to remind of`() {
+    fun `signed out is told apart from an empty list`() {
         status = "401 Unauthorized"
         responseBody = """{"error":"Unauthorized"}"""
-        assertEquals(emptyMap<String, NotificationText>(), GeofenceVerifier.fetch(request(cookie = null)))
+        assertEquals(GeofenceCheck.SignedOut, GeofenceVerifier.fetch(request(cookie = null)))
     }
 
     @Test
     fun `server error is unknown`() {
         status = "500 Internal Server Error"
+        assertNull(GeofenceVerifier.fetch(request()))
+    }
+
+    @Test
+    fun `a 200 in another shape is unknown`() {
+        responseBody = "<html>Login</html>"
         assertNull(GeofenceVerifier.fetch(request()))
     }
 
@@ -98,7 +106,7 @@ class GeofenceVerifierTest {
 
     @Test
     fun `fetchWithin returns the answer in time`() {
-        assertEquals(emptyMap<String, NotificationText>(), GeofenceVerifier.fetchWithin(request()))
+        assertEquals(GeofenceCheck.Current(emptyMap()), GeofenceVerifier.fetchWithin(request()))
     }
 
     @Test

@@ -335,7 +335,11 @@ export interface Dictionary {
     done: string;
     openApp: string;
     expired: string;
-    account: string;
+    confirm: string;
+    confirmHint: string;
+    continue: string;
+    cancel: string;
+    cancelled: string;
     otherAccount: string;
   };
   androidApp: {

@@ -1,7 +1,8 @@
 "use client";
 
 import { useId, useState } from "react";
-import { useSession, signOut } from "next-auth/react";
+import { useSession } from "next-auth/react";
+import { useApolloClient } from "@apollo/client/react";
 import { useRouter } from "next/navigation";
 import {
   DropdownMenu,
@@ -16,6 +17,7 @@ import { useTranslations } from "@/lib/i18n";
 import { useSidebarContext } from "@/components/layout/app-shell";
 import { DonateDialog } from "@/components/donate/donate-dialog";
 import { useIsNativeApp } from "@/hooks/use-is-native-app";
+import { signOutAndCleanUp } from "@/lib/sign-out";
 
 export function UserMenu() {
   const triggerId = useId();
@@ -23,6 +25,8 @@ export function UserMenu() {
   const { t } = useTranslations();
   const { close: closeSidebar } = useSidebarContext();
   const router = useRouter();
+  const client = useApolloClient();
+  const [signingOut, setSigningOut] = useState(false);
   const [donateOpen, setDonateOpen] = useState(false);
   // Store rules don't allow donations outside Google Play / App Store
   const isNativeApp = useIsNativeApp();
@@ -75,7 +79,14 @@ export function UserMenu() {
             </>
           )}
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => signOut({ callbackUrl: "/login" })}>
+          <DropdownMenuItem
+            disabled={signingOut}
+            onClick={() => {
+              // Push, location reminders and cached data go with the session
+              setSigningOut(true);
+              signOutAndCleanUp({ client }).catch(() => setSigningOut(false));
+            }}
+          >
             <LogOut className="mr-2 h-4 w-4" />
             {t("common.signOut")}
           </DropdownMenuItem>

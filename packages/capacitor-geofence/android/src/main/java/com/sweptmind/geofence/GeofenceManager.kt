@@ -45,6 +45,9 @@ class GeofenceManager(private val context: Context) {
         const val CHANNEL_ID = "geofence_notifications"
         const val GEOFENCE_PREFS_KEY = "registered_geofences"
         const val VERIFY_URL_PREFS_KEY = "verify_url"
+
+        /** Set while the stored geofences are not (known to be) registered with the OS. */
+        const val PENDING_RESTORE_PREFS_KEY = "pending_restore"
         const val MIN_RADIUS_METERS = 200f
 
         /** Don't notify about the same place more often than this. */
@@ -73,16 +76,23 @@ class GeofenceManager(private val context: Context) {
                 onResult(null)
                 return@addOnCompleteListener
             }
-            addGeofences(configs, onResult)
+            addGeofences(configs, onResult = onResult)
         }
     }
 
-    fun addGeofences(configs: List<GeofenceConfig>, onResult: (String?) -> Unit) {
+    /**
+     * Registers [configs] with the OS and stores them. When the registration fails, what is
+     * stored must not claim otherwise: a new registration is taken back ([restoring] = false,
+     * the caller gets the error and syncs again), a restore of already stored geofences stays
+     * stored and is retried on the next start ([restorePendingGeofences]).
+     */
+    fun addGeofences(configs: List<GeofenceConfig>, restoring: Boolean = false, onResult: (String?) -> Unit) {
         if (configs.isEmpty()) {
             onResult(null)
             return
         }
         if (!hasFineLocation()) {
+            if (restoring) setPendingRestore(true)
             onResult("Location permission not granted")
             return
         }
@@ -110,20 +120,35 @@ class GeofenceManager(private val context: Context) {
         // Store data first so the receiver has it even for a transition right after registration
         storeGeofences(configs)
 
+        val failed = { message: String ->
+            Log.w(TAG, "addGeofences failed: $message")
+            if (restoring) {
+                setPendingRestore(true)
+            } else {
+                // Also drops an older registration of the same identifiers, so the OS and the
+                // storage agree again
+                removeGeofences(configs.map { it.identifier })
+            }
+            onResult(message)
+        }
+
         try {
             geofencingClient.addGeofences(request, getGeofencePendingIntent())
-                .addOnSuccessListener { onResult(null) }
+                .addOnSuccessListener {
+                    if (restoring) setPendingRestore(false)
+                    onResult(null)
+                }
                 .addOnFailureListener { e ->
-                    val message = if (e is ApiException) {
-                        GeofenceStatusCodes.getStatusCodeString(e.statusCode)
-                    } else {
-                        e.message ?: "Unknown error"
-                    }
-                    Log.w(TAG, "addGeofences failed: $message")
-                    onResult(message)
+                    failed(
+                        if (e is ApiException) {
+                            GeofenceStatusCodes.getStatusCodeString(e.statusCode)
+                        } else {
+                            e.message ?: "Unknown error"
+                        }
+                    )
                 }
         } catch (e: SecurityException) {
-            onResult("Location permission not granted")
+            failed("Location permission not granted")
         }
     }
 
@@ -141,6 +166,16 @@ class GeofenceManager(private val context: Context) {
     fun removeAllGeofences() {
         geofencingClient.removeGeofences(getGeofencePendingIntent())
         clearStoredGeofences()
+    }
+
+    /**
+     * The server answered "signed out": nothing may be announced any more, not even later from
+     * the stored text when the server can't be reached. Signing in again registers anew.
+     */
+    fun forgetGeofencesAfterSignOut() {
+        Log.i(TAG, "Signed out — removing geofences")
+        removeAllGeofences()
+        prefs.edit().remove(VERIFY_URL_PREFS_KEY).apply()
     }
 
     fun getMonitoredGeofences(): List<GeofenceConfig> {
@@ -166,10 +201,24 @@ class GeofenceManager(private val context: Context) {
     /** Re-registers stored geofences (after reboot or app update, both of which clear them). */
     fun restoreGeofences() {
         val configs = getMonitoredGeofences()
-        if (configs.isEmpty()) return
-        addGeofences(configs) { error ->
+        if (configs.isEmpty()) {
+            setPendingRestore(false)
+            return
+        }
+        addGeofences(configs, restoring = true) { error ->
             if (error != null) Log.w(TAG, "restoreGeofences failed: $error")
         }
+    }
+
+    /** Retries a restore that failed (e.g. location was off after the reboot). */
+    fun restorePendingGeofences() {
+        if (prefs.getBoolean(PENDING_RESTORE_PREFS_KEY, false)) restoreGeofences()
+    }
+
+    private fun setPendingRestore(pending: Boolean) {
+        prefs.edit().apply {
+            if (pending) putBoolean(PENDING_RESTORE_PREFS_KEY, true) else remove(PENDING_RESTORE_PREFS_KEY)
+        }.apply()
     }
 
     fun hasFineLocation(): Boolean =
@@ -294,6 +343,7 @@ class GeofenceManager(private val context: Context) {
         val editor = prefs.edit()
         for (id in identifiers) removeStoredGeofence(editor, id)
         editor.putStringSet(GEOFENCE_PREFS_KEY, emptySet())
+        editor.remove(PENDING_RESTORE_PREFS_KEY) // nothing left to restore
         editor.apply()
     }
 

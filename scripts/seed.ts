@@ -6,7 +6,53 @@ import * as schema from "../src/server/db/schema";
 
 config({ path: ".env.local" });
 
+const OVERRIDE_FLAG = "--i-know-this-is-not-a-local-database";
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+
+/**
+ * The seed creates an account with a publicly known password, and .env.local on the server
+ * is the production config — so it only runs against a local database, outside production.
+ */
+function hostOf(url: string | undefined): string | null {
+  try {
+    return new URL(url ?? "").hostname;
+  } catch {
+    return null; // missing or not a URL
+  }
+}
+
+// *.orb.local / *.localhost: Docker (OrbStack) containers on this machine
+const isLocalHost = (host: string | null): boolean =>
+  host !== null &&
+  (LOCAL_HOSTS.has(host) || host.endsWith(".localhost") || host.endsWith(".orb.local"));
+
+function refuseUnlessLocal(): void {
+  if (process.argv.includes(OVERRIDE_FLAG)) return;
+
+  const dbHost = hostOf(process.env.DATABASE_URL);
+  const appHost = hostOf(process.env.AUTH_URL);
+  let reason: string | null = null;
+  if (process.env.NODE_ENV === "production") {
+    reason = "NODE_ENV is production";
+  } else if (!isLocalHost(dbHost)) {
+    reason = `the database host "${dbHost ?? "?"}" is not local`;
+  } else if (appHost !== null && !isLocalHost(appHost)) {
+    // On the server the database is on localhost too — the public AUTH_URL gives it away
+    reason = `AUTH_URL points to "${appHost}", so this looks like a deployed configuration`;
+  }
+  if (reason === null) return;
+
+  console.error(
+    `Refusing to seed: ${reason}.\n` +
+      "The seed creates test@example.com with a known password. " +
+      `To run it anyway: yarn db:seed ${OVERRIDE_FLAG}`,
+  );
+  process.exit(1);
+}
+
 async function seed() {
+  refuseUnlessLocal();
+
   const pool = new Pool({
     connectionString: process.env.DATABASE_URL!,
   });

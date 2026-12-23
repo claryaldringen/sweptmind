@@ -370,7 +370,12 @@ export const fr: Dictionary = {
     done: "C'est fait, retour à l'application SweptMind.",
     openApp: "Ouvrir SweptMind",
     expired: "La connexion a expiré. Réessayez depuis l'application.",
-    account: "Compte : {email}",
+    confirm: "Se connecter à l'application SweptMind en tant que {account} ?",
+    confirmHint:
+      "Ne continuez que si vous venez de lancer la connexion depuis l'application SweptMind sur cet appareil.",
+    continue: "Continuer",
+    cancel: "Annuler",
+    cancelled: "Connexion annulée. Vous pouvez fermer cette fenêtre.",
     otherAccount: "Utiliser un autre compte",
   },
   androidApp: {

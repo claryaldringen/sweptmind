@@ -38,12 +38,19 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
             try {
                 // The geofences only change while the app runs — ask whether the place still has
                 // an actionable task (and for its current text). Unknown → the registered text.
-                val current = request?.let { GeofenceVerifier.fetchWithin(it) }
+                val check = request?.let { GeofenceVerifier.fetchWithin(it) }
                 for ((identifier, previous) in claimed) {
-                    val text = if (current != null) current[identifier] else manager.storedNotification(identifier)
+                    val text = when (check) {
+                        is GeofenceCheck.Current -> check.texts[identifier]
+                        GeofenceCheck.SignedOut -> null
+                        null -> manager.storedNotification(identifier)
+                    }
                     val shown = text != null && manager.showNotification(identifier, text)
                     if (!shown) manager.releaseCooldown(identifier, previous)
                 }
+                // Signed out: shows nothing now and must not fall back to the stored task
+                // titles on a later entry without a connection
+                if (check == GeofenceCheck.SignedOut) manager.forgetGeofencesAfterSignOut()
             } finally {
                 pending.finish()
             }
