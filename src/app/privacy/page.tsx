@@ -75,9 +75,10 @@ export default function PrivacyPage() {
 
           <h3 className="mt-4 mb-2 text-lg font-medium">Payments</h3>
           <p>
-            If you buy Premium by card, the payment is processed by Stripe; we never see or store
-            your card details. For bank transfers we match incoming payments by their variable
-            symbol.
+            Payments for Premium and donations are handled by our own accounting service. It assigns
+            each payment a variable symbol and matches the incoming bank transfer by it; SweptMind
+            passes it an internal account identifier, never your name or email. If you pay by card,
+            the payment is processed by Stripe; we never see or store your card details.
           </p>
         </section>
 

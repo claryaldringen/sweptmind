@@ -326,6 +326,8 @@ export interface Dictionary {
     scan: string;
     qrAlt: string;
     account: string;
+    variableSymbol: string;
+    unavailable: string;
     menuItem: string;
   };
   nativeLogin: {
@@ -435,10 +437,6 @@ export interface Dictionary {
     currentPlan: string;
     freePlan: string;
     premiumPlan: string;
-    monthlyPrice: string;
-    yearlyPrice: string;
-    monthlyPriceCZK: string;
-    yearlyPriceCZK: string;
     yearlyDiscount: string;
     upgrade: string;
     manageSubscription: string;
@@ -447,7 +445,6 @@ export interface Dictionary {
     attachments: string;
     attachmentsDesc: string;
     payByCard: string;
-    payByTransfer: string;
     scanQR: string;
     scanQRDesc: string;
     uploadFile: string;
@@ -464,11 +461,8 @@ export interface Dictionary {
     uploading: string;
     monthly: string;
     yearly: string;
-    checkoutSuccess: string;
-    checkoutCancel: string;
     expiresOn: string;
     paymentMethodCard: string;
-    paymentMethodBank: string;
     activeSubscription: string;
     redirecting: string;
     closeQR: string;
@@ -477,6 +471,23 @@ export interface Dictionary {
     paymentFound: string;
     paymentNotFound: string;
     nextCheckIn: string;
+    planMonth: string;
+    planYear: string;
+    buy: string;
+    extend: string;
+    extendDesc: string;
+    prepaidInfo: string;
+    paymentMethodPrepaid: string;
+    renewsOn: string;
+    paymentFailed: string;
+    pendingTitle: string;
+    payableUntil: string;
+    cancelPayment: string;
+    qrAlt: string;
+    account: string;
+    variableSymbol: string;
+    amount: string;
+    paymentError: string;
     aiAnalyzing: string;
     aiNotActionable: string;
     aiSuggestion: string;

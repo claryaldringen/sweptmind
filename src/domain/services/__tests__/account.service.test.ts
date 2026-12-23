@@ -16,6 +16,8 @@ function makeSubscription(overrides: Partial<Subscription> = {}): Subscription {
     paymentMethod: "stripe",
     stripeCustomerId: "cus_123",
     stripeSubscriptionId: "sub_123",
+    cancelAtPeriodEnd: false,
+    stripeEventAt: null,
     currentPeriodStart: new Date("2026-01-01"),
     currentPeriodEnd: new Date("2026-02-01"),
     createdAt: new Date("2026-01-01"),
@@ -26,10 +28,11 @@ function makeSubscription(overrides: Partial<Subscription> = {}): Subscription {
 
 describe("AccountService.deleteAccount", () => {
   let userRepo: Pick<IUserRepository, "findById" | "delete">;
-  let subscriptionRepo: Pick<ISubscriptionRepository, "findActiveByUser">;
+  let subscriptionRepo: Pick<ISubscriptionRepository, "findStripeByUser">;
   let paymentGateway: Pick<IPaymentGateway, "cancelSubscription">;
   let attachmentRepo: Pick<IAttachmentRepository, "findBlobUrlsByUser">;
   let blobStorage: Pick<IBlobStorage, "delete">;
+  let pendingPayments: { cancelAllForUser: (userId: string) => Promise<void> };
   let service: AccountService;
 
   beforeEach(() => {
@@ -37,7 +40,8 @@ describe("AccountService.deleteAccount", () => {
       findById: vi.fn().mockResolvedValue({ id: "user-1", email: "Martin@Example.com" }),
       delete: vi.fn().mockResolvedValue(undefined),
     };
-    subscriptionRepo = { findActiveByUser: vi.fn().mockResolvedValue(undefined) };
+    subscriptionRepo = { findStripeByUser: vi.fn().mockResolvedValue([]) };
+    pendingPayments = { cancelAllForUser: vi.fn().mockResolvedValue(undefined) };
     paymentGateway = { cancelSubscription: vi.fn().mockResolvedValue(undefined) };
     attachmentRepo = { findBlobUrlsByUser: vi.fn().mockResolvedValue([]) };
     blobStorage = { delete: vi.fn().mockResolvedValue(undefined) };
@@ -47,6 +51,7 @@ describe("AccountService.deleteAccount", () => {
       paymentGateway as IPaymentGateway,
       attachmentRepo as IAttachmentRepository,
       blobStorage as IBlobStorage,
+      pendingPayments,
     );
   });
 
@@ -71,19 +76,34 @@ describe("AccountService.deleteAccount", () => {
     );
   });
 
-  it("cancels an active Stripe subscription before deleting", async () => {
-    vi.mocked(subscriptionRepo.findActiveByUser).mockResolvedValue(makeSubscription());
+  it("cancels every live Stripe subscription before deleting", async () => {
+    vi.mocked(subscriptionRepo.findStripeByUser).mockResolvedValue([
+      makeSubscription({ id: "a", stripeSubscriptionId: "sub_active" }),
+      makeSubscription({ id: "b", stripeSubscriptionId: "sub_past_due", status: "past_due" }),
+      makeSubscription({ id: "c", stripeSubscriptionId: "sub_ending", cancelAtPeriodEnd: true }),
+      makeSubscription({ id: "d", stripeSubscriptionId: "sub_gone", status: "expired" }),
+      makeSubscription({
+        id: "e",
+        stripeSubscriptionId: "sub_ended",
+        status: "canceled",
+        currentPeriodEnd: new Date("2020-01-01"),
+      }),
+    ]);
 
     await service.deleteAccount("user-1", "martin@example.com");
 
-    expect(paymentGateway.cancelSubscription).toHaveBeenCalledWith("sub_123");
+    expect(vi.mocked(paymentGateway.cancelSubscription).mock.calls.map(([id]) => id)).toEqual([
+      "sub_active",
+      "sub_past_due",
+      "sub_ending",
+    ]);
     expect(vi.mocked(paymentGateway.cancelSubscription).mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(userRepo.delete).mock.invocationCallOrder[0],
     );
   });
 
   it("keeps the account when Stripe cancellation fails", async () => {
-    vi.mocked(subscriptionRepo.findActiveByUser).mockResolvedValue(makeSubscription());
+    vi.mocked(subscriptionRepo.findStripeByUser).mockResolvedValue([makeSubscription()]);
     vi.mocked(paymentGateway.cancelSubscription).mockRejectedValue(new Error("Stripe down"));
 
     await expect(service.deleteAccount("user-1", "martin@example.com")).rejects.toThrow(
@@ -92,15 +112,22 @@ describe("AccountService.deleteAccount", () => {
     expect(userRepo.delete).not.toHaveBeenCalled();
   });
 
-  it("does not call Stripe for a bank transfer subscription", async () => {
-    vi.mocked(subscriptionRepo.findActiveByUser).mockResolvedValue(
-      makeSubscription({ paymentMethod: "bank_transfer", stripeSubscriptionId: null }),
+  it("cancels the pending payment requests before deleting", async () => {
+    await service.deleteAccount("user-1", "martin@example.com");
+
+    expect(pendingPayments.cancelAllForUser).toHaveBeenCalledWith("user-1");
+    expect(vi.mocked(pendingPayments.cancelAllForUser).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(userRepo.delete).mock.invocationCallOrder[0],
     );
+  });
+
+  it("deletes the account even when the payment requests cannot be cancelled", async () => {
+    vi.mocked(pendingPayments.cancelAllForUser).mockRejectedValue(new Error("Účtárna down"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
 
     await service.deleteAccount("user-1", "martin@example.com");
 
-    expect(paymentGateway.cancelSubscription).not.toHaveBeenCalled();
-    expect(userRepo.delete).toHaveBeenCalled();
+    expect(userRepo.delete).toHaveBeenCalledWith("user-1");
   });
 
   it("deletes attachment files collected before the user, even if one of them fails", async () => {

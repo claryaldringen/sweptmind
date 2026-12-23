@@ -1,10 +1,54 @@
+fragment PaymentRequestFields on PaymentRequest {
+  id
+  kind
+  plan
+  status
+  amount
+  currency
+  variableSymbol
+  account
+  iban
+  qrUrl
+  cardUrl
+  expiresAt
+}
+
+fragment SubscriptionFields on Subscription {
+  id
+  status
+  plan
+  paymentMethod
+  currentPeriodEnd
+  cancelAtPeriodEnd
+  createdAt
+}
+
 query GetSubscription {
   subscription {
-    id
-    status
-    plan
-    paymentMethod
-    currentPeriodEnd
-    createdAt
+    ...SubscriptionFields
+  }
+}
+
+query GetPremiumStatus {
+  subscription {
+    ...SubscriptionFields
+  }
+  stripeSubscription {
+    ...SubscriptionFields
+  }
+  premiumOffer {
+    available
+    monthlyPrice
+    yearlyPrice
+    currency
+  }
+  pendingPremiumPayment {
+    ...PaymentRequestFields
+  }
+}
+
+query DonationInfo {
+  donationInfo {
+    ...PaymentRequestFields
   }
 }

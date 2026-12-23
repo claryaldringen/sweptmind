@@ -1,27 +1,33 @@
-import { eq, and } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, lte, or } from "drizzle-orm";
 import type { Database } from "@/server/db";
 import * as schema from "@/server/db/schema";
-import type {
-  ISubscriptionRepository,
-  BankPaymentRecord,
-} from "@/domain/repositories/subscription.repository";
-import type { Subscription, CreateSubscriptionInput } from "@/domain/entities/subscription";
+import type { ISubscriptionRepository } from "@/domain/repositories/subscription.repository";
+import type { Subscription, StripeSubscriptionState } from "@/domain/entities/subscription";
+
+// Latest paid-until first; the remaining columns only make the order total
+const BY_PERIOD_END = [
+  desc(schema.subscriptions.currentPeriodEnd),
+  desc(schema.subscriptions.createdAt),
+  desc(schema.subscriptions.id),
+];
 
 export class DrizzleSubscriptionRepository implements ISubscriptionRepository {
   constructor(private readonly db: Database) {}
 
-  async findActiveByUser(userId: string): Promise<Subscription | undefined> {
+  async findCurrentByUser(userId: string): Promise<Subscription | undefined> {
     return this.db.query.subscriptions.findFirst({
-      where: and(
-        eq(schema.subscriptions.userId, userId),
-        eq(schema.subscriptions.status, "active"),
-      ),
+      where: eq(schema.subscriptions.userId, userId),
+      orderBy: BY_PERIOD_END,
     });
   }
 
-  async findByStripeCustomerId(customerId: string): Promise<Subscription | undefined> {
-    return this.db.query.subscriptions.findFirst({
-      where: eq(schema.subscriptions.stripeCustomerId, customerId),
+  async findStripeByUser(userId: string): Promise<Subscription[]> {
+    return this.db.query.subscriptions.findMany({
+      where: and(
+        eq(schema.subscriptions.userId, userId),
+        isNotNull(schema.subscriptions.stripeSubscriptionId),
+      ),
+      orderBy: BY_PERIOD_END,
     });
   }
 
@@ -31,64 +37,27 @@ export class DrizzleSubscriptionRepository implements ISubscriptionRepository {
     });
   }
 
-  async create(input: CreateSubscriptionInput): Promise<Subscription> {
-    const [sub] = await this.db.insert(schema.subscriptions).values(input).returning();
-    return sub;
-  }
-
-  async updateStatus(
-    id: string,
-    status: Subscription["status"],
-    periodEnd?: Date,
-  ): Promise<Subscription> {
-    const data: Record<string, unknown> = { status };
-    if (periodEnd) data.currentPeriodEnd = periodEnd;
-    const [sub] = await this.db
-      .update(schema.subscriptions)
-      .set(data)
-      .where(eq(schema.subscriptions.id, id))
-      .returning();
-    return sub;
-  }
-
-  async updateStripeIds(
-    id: string,
-    stripeCustomerId: string,
-    stripeSubscriptionId: string,
-  ): Promise<Subscription> {
-    const [sub] = await this.db
-      .update(schema.subscriptions)
-      .set({ stripeCustomerId, stripeSubscriptionId })
-      .where(eq(schema.subscriptions.id, id))
-      .returning();
-    return sub;
-  }
-
-  async findBankPaymentByFioId(fioTransactionId: string): Promise<{ id: string } | undefined> {
-    return this.db.query.bankPayments.findFirst({
-      where: eq(schema.bankPayments.fioTransactionId, fioTransactionId),
-      columns: { id: true },
-    });
-  }
-
-  async createBankPayment(record: BankPaymentRecord): Promise<void> {
-    await this.db.insert(schema.bankPayments).values(record);
-  }
-
-  async getFioLastCallAt(): Promise<Date | null> {
-    const row = await this.db.query.fioApiCalls.findFirst({
-      where: eq(schema.fioApiCalls.id, "singleton"),
-    });
-    return row?.lastCallAt ?? null;
-  }
-
-  async setFioLastCallAt(at: Date): Promise<void> {
+  async upsertStripe(state: StripeSubscriptionState): Promise<void> {
     await this.db
-      .insert(schema.fioApiCalls)
-      .values({ id: "singleton", lastCallAt: at })
+      .insert(schema.subscriptions)
+      .values({ ...state, paymentMethod: "stripe" })
       .onConflictDoUpdate({
-        target: schema.fioApiCalls.id,
-        set: { lastCallAt: at },
+        target: schema.subscriptions.stripeSubscriptionId,
+        // Everything but the owner, who never changes
+        set: {
+          stripeCustomerId: state.stripeCustomerId,
+          status: state.status,
+          plan: state.plan,
+          cancelAtPeriodEnd: state.cancelAtPeriodEnd,
+          currentPeriodStart: state.currentPeriodStart,
+          currentPeriodEnd: state.currentPeriodEnd,
+          stripeEventAt: state.stripeEventAt,
+        },
+        // Two deliveries racing each other: the older event doesn't overwrite the newer
+        setWhere: or(
+          isNull(schema.subscriptions.stripeEventAt),
+          lte(schema.subscriptions.stripeEventAt, state.stripeEventAt),
+        ),
       });
   }
 }

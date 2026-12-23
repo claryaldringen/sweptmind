@@ -21,7 +21,6 @@ import {
 import { dictionaries } from "@/lib/i18n/dictionaries";
 import { getRequestLocale } from "@/lib/i18n/server";
 import { services } from "@/infrastructure/container";
-import { parseIban } from "@/lib/bank-account";
 import { DonationPanel } from "@/components/donate/donation-panel";
 import { WebOnly } from "@/components/layout/web-only";
 import { BUSINESS_INFO } from "@/lib/business-info";
@@ -48,10 +47,9 @@ export default async function HomePage() {
 
   const currentYear = new Date().getFullYear();
 
-  const donationIban = parseIban(process.env.FIO_ACCOUNT_NUMBER);
-  const donationQr = donationIban
-    ? await services.payment.generateDonationQR(donationIban).catch(() => null)
-    : null;
+  // One donation request shared by all visitors; a paid one is replaced by a fresh one.
+  // Null when payments aren't configured or Účtárna can't be reached.
+  const donation = await services.payment.getDonationRequest(null).catch(() => null);
 
   return (
     <div className="bg-background text-foreground min-h-screen">
@@ -379,12 +377,14 @@ export default async function HomePage() {
 
       {/* Footer */}
       <footer className="border-border/50 border-t px-6 py-8 2xl:py-10">
-        {donationIban && donationQr && (
+        {donation && (
           <WebOnly>
             <section className="bg-muted/40 mx-auto mb-8 max-w-5xl rounded-xl border p-5 2xl:max-w-6xl">
               <DonationPanel
-                qrCode={donationQr}
-                iban={donationIban}
+                qrUrl={`/api/payments/qr/${donation.id}`}
+                iban={donation.iban}
+                account={donation.account}
+                variableSymbol={donation.variableSymbol}
                 texts={t.donate}
                 showDomesticAccount={locale === "cs"}
                 variant="card"
