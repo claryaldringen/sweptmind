@@ -8,6 +8,7 @@ import type { TaskAiAnalysis } from "@/domain/entities/task-ai-analysis";
 import type { CalendarSync } from "@/domain/entities/calendar-sync";
 import type { SharedTask } from "@/domain/entities/shared-task";
 import type { Repos } from "@/infrastructure/container";
+import { localToday } from "@/domain/services/task-notifications";
 
 export interface DataLoaders {
   listById: DataLoader<string, List | undefined>;
@@ -60,7 +61,9 @@ export function createDataLoaders(repos: Repos, userId: string): DataLoaders {
     }),
 
     visibleTaskCountByListId: new DataLoader(async (listIds) => {
-      const today = new Date().toISOString().slice(0, 10);
+      // "Today" is the user's local date, as on the client — the server runs in UTC
+      const timeZone = await repos.user.getTimeZone(userId).catch(() => null);
+      const today = localToday(timeZone);
       const map = await repos.task.countVisibleByListIds([...listIds], today);
       return listIds.map((id) => map.get(id) ?? 0);
     }),

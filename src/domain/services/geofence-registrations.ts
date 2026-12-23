@@ -11,18 +11,22 @@ const MIN_RADIUS_METERS = 200;
 const NOTIFICATION_URL = "/context";
 const BODY_MAX_TITLES = 3;
 
-export interface GeofenceTask {
-  title: string;
+/** What decides where a task can be done: its own location, its list and its tags. */
+export interface PlacedTask {
   listId: string;
   locationId: string | null;
   locationRadius: number | null; // km, null = location's default radius
+  tags?: { id: string }[] | null;
+}
+
+export interface GeofenceTask extends PlacedTask {
+  title: string;
   isCompleted: boolean;
   dueDate: string | null;
   reminderAt: string | null;
   recurrence?: string | null;
   blockedByTaskId?: string | null;
   blockedByTaskIsCompleted?: boolean | null;
-  tags?: { id: string }[] | null;
 }
 
 /** A list or a tag — both can carry a location for all their tasks. */
@@ -32,12 +36,15 @@ export interface GeofenceLocatable {
   locationRadius: number | null;
 }
 
-export interface GeofenceLocation {
+export interface PlaceLocation {
   id: string;
-  name: string;
   latitude: number;
   longitude: number;
   radius: number; // km
+}
+
+export interface GeofenceLocation extends PlaceLocation {
+  name: string;
 }
 
 export interface GeofenceRegistration {
@@ -51,29 +58,38 @@ export interface GeofenceRegistration {
   notificationUrl: string;
 }
 
-interface Place {
-  locationId: string;
-  radiusKm: number | null; // null = location's default radius
+/** A place where a task can be done, with the radius (km) that applies to it there. */
+export interface TaskPlace<L extends PlaceLocation = PlaceLocation> {
+  location: L;
+  radiusKm: number;
 }
 
 /**
- * Places where a task can be done — the same rules as the Context page: the task's own
- * location, its list's location and the locations of its tags, each with its own radius.
+ * Places where a task can be done — the same rules for geofences, the Context page and the
+ * "Nearby" count: the task's own location (with the task's radius), its list's location
+ * (with the list's radius) and the locations of its tags (with each tag's radius). A missing
+ * radius falls back to the location's own.
  */
-function placesOf(
-  task: GeofenceTask,
-  listsById: Map<string, GeofenceLocatable>,
-  tagsById: Map<string, GeofenceLocatable>,
-): Place[] {
-  const places: Place[] = [];
-  if (task.locationId) places.push({ locationId: task.locationId, radiusKm: task.locationRadius });
+export function resolveTaskPlaces<L extends PlaceLocation>(
+  task: PlacedTask,
+  listsById: ReadonlyMap<string, GeofenceLocatable>,
+  tagsById: ReadonlyMap<string, GeofenceLocatable>,
+  locationsById: ReadonlyMap<string, L>,
+): TaskPlace<L>[] {
+  const places: TaskPlace<L>[] = [];
+  const add = (locationId: string | null | undefined, radiusKm: number | null | undefined) => {
+    const location = locationId ? locationsById.get(locationId) : undefined;
+    if (location) places.push({ location, radiusKm: radiusKm ?? location.radius });
+  };
+
+  add(task.locationId, task.locationRadius);
 
   const list = listsById.get(task.listId);
-  if (list?.locationId) places.push({ locationId: list.locationId, radiusKm: list.locationRadius });
+  add(list?.locationId, list?.locationRadius);
 
   for (const taskTag of task.tags ?? []) {
     const tag = tagsById.get(taskTag.id);
-    if (tag?.locationId) places.push({ locationId: tag.locationId, radiusKm: tag.locationRadius });
+    add(tag?.locationId, tag?.locationRadius);
   }
   return places;
 }
@@ -114,14 +130,13 @@ export function buildGeofenceRegistrations(input: {
     if (task.isCompleted || isFutureTask(task, input.today)) continue;
 
     const seen = new Set<string>();
-    for (const place of placesOf(task, listsById, tagsById)) {
-      const location = locationsById.get(place.locationId);
-      if (!location) continue;
-
-      const radiusMeters = Math.max(
-        Math.round((place.radiusKm ?? location.radius) * 1000),
-        MIN_RADIUS_METERS,
-      );
+    for (const { location, radiusKm } of resolveTaskPlaces(
+      task,
+      listsById,
+      tagsById,
+      locationsById,
+    )) {
+      const radiusMeters = Math.max(Math.round(radiusKm * 1000), MIN_RADIUS_METERS);
       const key = `location:${location.id}:${radiusMeters}`;
       if (seen.has(key)) continue;
       seen.add(key);

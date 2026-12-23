@@ -105,3 +105,55 @@ describe("detectTimeConflicts", () => {
     expect(result.size).toBe(0);
   });
 });
+
+describe("detectTimeConflicts – smíšený začátek a konec", () => {
+  it("začátek bez času a konec s časem (zkratka „1h“) se počítá od půlnoci", () => {
+    const result = detectTimeConflicts([
+      makeTask({
+        id: "a",
+        dueDate: "2025-06-15",
+        dueDateEnd: "2025-06-15T01:00",
+        locationId: "loc-1",
+      }),
+      makeTask({ id: "b", dueDate: "2025-06-15T00:30", locationId: "loc-2" }),
+      makeTask({ id: "c", dueDate: "2025-06-15T08:00", locationId: "loc-3" }),
+    ]);
+    expect(result).toEqual(new Set(["a", "b"]));
+  });
+
+  it("začátek s časem a konec bez času trvá do konce koncového dne", () => {
+    const result = detectTimeConflicts([
+      makeTask({
+        id: "a",
+        dueDate: "2025-06-15T10:00",
+        dueDateEnd: "2025-06-16",
+        locationId: "loc-1",
+      }),
+      makeTask({ id: "b", dueDate: "2025-06-16T20:00", locationId: "loc-2" }),
+      makeTask({ id: "c", dueDate: "2025-06-15T08:00", locationId: "loc-3" }),
+    ]);
+    expect(result).toEqual(new Set(["a", "b"]));
+  });
+
+  it("neplatné datum ostatní úkoly nerozbije", () => {
+    const result = detectTimeConflicts([
+      makeTask({ id: "x", dueDate: "2025-99-99", locationId: "loc-9" }),
+      makeTask({ id: "a", dueDate: "2025-06-15T10:00", locationId: "loc-1" }),
+      makeTask({ id: "b", dueDate: "2025-06-15T10:30", locationId: "loc-2" }),
+    ]);
+    expect(result).toEqual(new Set(["a", "b"]));
+  });
+
+  it("konec před začátkem se bere jako výchozí délka", () => {
+    const result = detectTimeConflicts([
+      makeTask({
+        id: "a",
+        dueDate: "2025-06-15T10:00",
+        dueDateEnd: "2025-06-14T10:00",
+        locationId: "loc-1",
+      }),
+      makeTask({ id: "b", dueDate: "2025-06-15T10:30", locationId: "loc-2" }),
+    ]);
+    expect(result).toEqual(new Set(["a", "b"]));
+  });
+});
