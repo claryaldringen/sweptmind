@@ -6,7 +6,10 @@ import { useQuery, useMutation } from "@apollo/client/react";
 import { Key, Copy, Trash2, Plus, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { toast } from "sonner";
+import { CombinedGraphQLErrors } from "@apollo/client/errors";
 import { useTranslations } from "@/lib/i18n";
+import { MAX_API_TOKEN_NAME_LENGTH, MAX_API_TOKENS_PER_USER } from "@/domain/entities/api-token";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -66,10 +69,21 @@ export function ApiTokensSection() {
   const [revokeToken] = useMutation(REVOKE_API_TOKEN);
 
   const handleCreate = async () => {
-    const result = await createToken({ variables: { name: tokenName } });
-    setNewToken(result.data?.createApiToken?.rawToken ?? null);
-    setTokenName("CLI");
-    refetch();
+    try {
+      const result = await createToken({ variables: { name: tokenName } });
+      setNewToken(result.data?.createApiToken?.rawToken ?? null);
+      setTokenName("CLI");
+      refetch();
+    } catch (err) {
+      const limitReached =
+        CombinedGraphQLErrors.is(err) &&
+        err.errors.some((e) => e.extensions?.code === "API_TOKEN_LIMIT");
+      toast.error(
+        limitReached
+          ? t("apiTokens.limitReached", { max: MAX_API_TOKENS_PER_USER })
+          : t("common.errorDescription"),
+      );
+    }
   };
 
   const handleRevoke = async (id: string) => {
@@ -103,9 +117,10 @@ export function ApiTokensSection() {
           value={tokenName}
           onChange={(e) => setTokenName(e.target.value)}
           placeholder={t("apiTokens.namePlaceholder")}
+          maxLength={MAX_API_TOKEN_NAME_LENGTH}
           className="max-w-xs"
         />
-        <Button onClick={handleCreate} disabled={creating || !tokenName}>
+        <Button onClick={handleCreate} disabled={creating || !tokenName.trim()}>
           <Plus className="mr-1 h-4 w-4" />
           {t("apiTokens.create")}
         </Button>

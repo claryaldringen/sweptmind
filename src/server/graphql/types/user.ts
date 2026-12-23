@@ -118,17 +118,12 @@ builder.mutationField("updateClientSettings", (t) =>
 builder.mutationField("deleteAccount", (t) =>
   t.field({
     type: "Boolean",
-    authScopes: { authenticated: true },
+    // A leaked CLI/MCP token must not be able to wipe the whole account
+    authScopes: { session: true },
     args: {
       email: t.arg.string({ required: true }),
     },
     resolve: async (_root, { email }, ctx) => {
-      // A leaked CLI/MCP token must not be able to wipe the whole account
-      if (ctx.viaApiToken) {
-        throw new GraphQLError("Account deletion requires signing in", {
-          extensions: { code: "FORBIDDEN" },
-        });
-      }
       try {
         await ctx.services.account.deleteAccount(ctx.userId!, email);
       } catch (err) {

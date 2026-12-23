@@ -69,7 +69,7 @@ builder.queryField("subscription", (t) =>
 builder.mutationField("createCheckoutSession", (t) =>
   t.field({
     type: "String",
-    authScopes: { authenticated: true },
+    authScopes: { session: true },
     args: {
       plan: t.arg.string({ required: true }),
     },
@@ -90,7 +90,7 @@ builder.mutationField("createCheckoutSession", (t) =>
 builder.mutationField("createCustomerPortalSession", (t) =>
   t.field({
     type: "String",
-    authScopes: { authenticated: true },
+    authScopes: { session: true },
     resolve: async (_root, _args, ctx) => {
       return ctx.services.payment.createCustomerPortalSession(ctx.userId!, process.env.AUTH_URL!);
     },
@@ -101,7 +101,7 @@ builder.mutationField("createCustomerPortalSession", (t) =>
 builder.mutationField("generateBankTransferQR", (t) =>
   t.field({
     type: "String",
-    authScopes: { authenticated: true },
+    authScopes: { session: true },
     args: {
       plan: t.arg.string({ required: true }),
     },
@@ -118,7 +118,7 @@ builder.mutationField("generateBankTransferQR", (t) =>
 builder.mutationField("verifyBankPayment", (t) =>
   t.field({
     type: BankPaymentVerificationRef,
-    authScopes: { authenticated: true },
+    authScopes: { session: true },
     resolve: async (_root, _args, ctx) => {
       return ctx.services.payment.verifyBankPayment(ctx.userId!);
     },
