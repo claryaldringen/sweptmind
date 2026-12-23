@@ -10,7 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { dictionaries, useTranslations } from "@/lib/i18n";
+import { useTranslations } from "@/lib/i18n";
 import { DonationPanel } from "./donation-panel";
 
 const DONATION_INFO = gql`
@@ -28,7 +28,7 @@ interface DonateDialogProps {
 }
 
 export function DonateDialog({ open, onOpenChange }: DonateDialogProps) {
-  const { t, locale } = useTranslations();
+  const { t, locale, dictionary } = useTranslations();
   const { data, loading } = useQuery<{ donationInfo: { qrCode: string; iban: string } | null }>(
     DONATION_INFO,
     { skip: !open },
@@ -49,7 +49,7 @@ export function DonateDialog({ open, onOpenChange }: DonateDialogProps) {
           <DonationPanel
             qrCode={info.qrCode}
             iban={info.iban}
-            texts={dictionaries[locale].donate}
+            texts={dictionary.donate}
             showDomesticAccount={locale === "cs"}
             variant="dialog"
           />
