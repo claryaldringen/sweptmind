@@ -1,7 +1,6 @@
 import {
   addDays,
   addMonths,
-  addYears,
   differenceInCalendarDays,
   getDay,
   format,
@@ -23,6 +22,8 @@ interface RecurrenceWeekly {
 interface RecurrenceMonthly {
   type: "MONTHLY";
   interval: number;
+  /** Day of the month the series belongs to (29–31), kept across shorter months. */
+  anchorDay?: number;
 }
 
 interface RecurrenceMonthlyLast {
@@ -33,6 +34,8 @@ interface RecurrenceMonthlyLast {
 interface RecurrenceYearly {
   type: "YEARLY";
   interval: number;
+  /** Day of the month the series belongs to (29 for Feb 29), kept across non-leap years. */
+  anchorDay?: number;
 }
 
 export type Recurrence =
@@ -41,6 +44,21 @@ export type Recurrence =
   | RecurrenceMonthly
   | RecurrenceMonthlyLast
   | RecurrenceYearly;
+
+/**
+ * "N" or "N:D" after MONTHLY:/YEARLY: — the interval and, optionally, the anchor day of
+ * the month (see [withRecurrenceAnchor]).
+ */
+function parseIntervalAndAnchor(rest: string): { interval: number; anchorDay?: number } | null {
+  const parts = rest.split(":");
+  if (parts.length > 2) return null;
+  const interval = Number(parts[0]);
+  if (!Number.isInteger(interval) || interval < 1) return null;
+  if (parts.length === 1) return { interval };
+  const anchorDay = Number(parts[1]);
+  if (!Number.isInteger(anchorDay) || anchorDay < 1 || anchorDay > 31) return null;
+  return { interval, anchorDay };
+}
 
 export function parseRecurrence(recurrence: string): Recurrence | null {
   if (!recurrence) return null;
@@ -61,20 +79,18 @@ export function parseRecurrence(recurrence: string): Recurrence | null {
     return { type: "MONTHLY_LAST", interval: n };
   }
 
-  // MONTHLY or MONTHLY:N
+  // MONTHLY, MONTHLY:N or MONTHLY:N:D (D = anchor day of the month)
   if (recurrence === "MONTHLY") return { type: "MONTHLY", interval: 1 };
   if (recurrence.startsWith("MONTHLY:")) {
-    const n = Number(recurrence.slice(8));
-    if (!Number.isInteger(n) || n < 1) return null;
-    return { type: "MONTHLY", interval: n };
+    const rest = parseIntervalAndAnchor(recurrence.slice(8));
+    return rest && { type: "MONTHLY", ...rest };
   }
 
-  // YEARLY or YEARLY:N
+  // YEARLY, YEARLY:N or YEARLY:N:D (D = anchor day of the month, 29 for Feb 29)
   if (recurrence === "YEARLY") return { type: "YEARLY", interval: 1 };
   if (recurrence.startsWith("YEARLY:")) {
-    const n = Number(recurrence.slice(7));
-    if (!Number.isInteger(n) || n < 1) return null;
-    return { type: "YEARLY", interval: n };
+    const rest = parseIntervalAndAnchor(recurrence.slice(7));
+    return rest && { type: "YEARLY", ...rest };
   }
 
   // WEEKLY:days or WEEKLY:N:days
@@ -107,19 +123,15 @@ export function parseRecurrence(recurrence: string): Recurrence | null {
 
 /**
  * Compute the first occurrence date from today (including today if it matches).
- * Used when recurrence is set and dueDate is missing or past.
+ * Used when recurrence is set and dueDate is missing or past. `todayStr` is the user's
+ * local date (YYYY-MM-DD).
  */
-export function computeFirstOccurrence(recurrence: string, todayOverride?: string): string | null {
+export function computeFirstOccurrence(recurrence: string, todayStr: string): string | null {
   const parsed = parseRecurrence(recurrence);
   if (!parsed) return null;
 
-  const today = todayOverride
-    ? (() => {
-        const [y, m, d] = todayOverride.split("-").map(Number);
-        return new Date(y, m - 1, d);
-      })()
-    : new Date();
-  const todayStr = format(today, "yyyy-MM-dd");
+  const [y, m, d] = todayStr.slice(0, 10).split("-").map(Number);
+  const today = new Date(y, m - 1, d);
 
   switch (parsed.type) {
     case "DAILY":
@@ -237,8 +249,91 @@ export function formatRecurrenceLabel(
 }
 
 /**
+ * Stores the day of the month a monthly/yearly series belongs to in the recurrence itself
+ * ("MONTHLY:1:31", "YEARLY:1:29"), so it survives shorter months: Jan 31 → Feb 28 → Mar 31
+ * instead of staying on the 28th. Only days that can be clamped need it (29–31 monthly,
+ * Feb 29 yearly); any other due date returns the plain form. Other recurrences are
+ * returned unchanged.
+ */
+export function withRecurrenceAnchor(recurrence: string, dueDate: string | null): string {
+  const parsed = parseRecurrence(recurrence);
+  if (!parsed || (parsed.type !== "MONTHLY" && parsed.type !== "YEARLY")) return recurrence;
+
+  const [, month, day] = (dueDate ?? "").slice(0, 10).split("-").map(Number);
+  const needsAnchor = parsed.type === "MONTHLY" ? day >= 29 : month === 2 && day === 29;
+  if (needsAnchor) return `${parsed.type}:${parsed.interval}:${day}`;
+  return parsed.interval === 1 ? parsed.type : `${parsed.type}:${parsed.interval}`;
+}
+
+function daysInMonth(year: number, monthIndex: number): number {
+  return new Date(year, monthIndex + 1, 0).getDate();
+}
+
+/**
+ * The day of the month a monthly/yearly series aims for. The stored anchor counts only
+ * while the date still sits on it (or on its clamp in a shorter month) — after the user
+ * moves the due date elsewhere, the series follows the new day.
+ */
+function anchorDayOf(parsed: Recurrence, date: Date): number {
+  const day = date.getDate();
+  if (parsed.type !== "MONTHLY" && parsed.type !== "YEARLY") return day;
+  const anchor = parsed.anchorDay;
+  if (!anchor) return day;
+  return day === Math.min(anchor, daysInMonth(date.getFullYear(), date.getMonth())) ? anchor : day;
+}
+
+/** `months` later on `anchorDay`, clamped to the length of the target month. */
+function addMonthsOnDay(date: Date, months: number, anchorDay: number): Date {
+  const first = new Date(date.getFullYear(), date.getMonth() + months, 1);
+  const day = Math.min(anchorDay, daysInMonth(first.getFullYear(), first.getMonth()));
+  return new Date(first.getFullYear(), first.getMonth(), day);
+}
+
+/** Monday-based weekday (0 = Mon … 6 = Sun) of a 0=Sun…6=Sat day. */
+function mondayIndex(day: number): number {
+  return (day + 6) % 7;
+}
+
+function advance(parsed: Recurrence, date: Date, anchorDay: number): Date {
+  switch (parsed.type) {
+    case "DAILY":
+      return addDays(date, parsed.interval);
+
+    case "WEEKLY": {
+      // Weeks run Monday–Sunday (the RRULE default, WKST=MO — what Google Calendar gets),
+      // so "every 2 weeks on Sun+Mon" pairs the Monday with the Sunday of the same week.
+      const currentDay = mondayIndex(getDay(date));
+      const days = parsed.days.map(mondayIndex).sort((a, b) => a - b);
+      const laterThisWeek = days.find((d) => d > currentDay);
+      if (laterThisWeek !== undefined) {
+        // Still within same week cycle — no interval skip
+        return addDays(date, laterThisWeek - currentDay);
+      }
+      // Wrap to first day of next cycle — skip (interval - 1) extra weeks
+      return addDays(date, 7 - currentDay + days[0] + (parsed.interval - 1) * 7);
+    }
+
+    case "MONTHLY":
+      return addMonthsOnDay(date, parsed.interval, anchorDay);
+
+    case "MONTHLY_LAST":
+      return lastDayOfMonth(addMonths(date, parsed.interval));
+
+    case "YEARLY":
+      return addMonthsOnDay(date, parsed.interval * 12, anchorDay);
+  }
+}
+
+function splitDueDate(dueDate: string): { date: Date; timeSuffix: string } {
+  const [year, month, day] = dueDate.slice(0, 10).split("-").map(Number);
+  return { date: new Date(year, month - 1, day), timeSuffix: dueDate.slice(10) };
+}
+
+/**
  * The next occurrence after `dueDate` that falls after `today` — or on it, with
  * `includeToday` — skipping occurrences already in the past. Keeps the time of day.
+ * The day of the month the series started on is kept across the skipped occurrences
+ * (Jan 31 → Mar 31, not Mar 28 by way of February).
  */
 export function nextOccurrenceFrom(
   recurrence: string,
@@ -246,64 +341,33 @@ export function nextOccurrenceFrom(
   today: string,
   { includeToday = false }: { includeToday?: boolean } = {},
 ): string | null {
-  const isPast = (value: string) =>
-    includeToday ? value.slice(0, 10) < today : value.slice(0, 10) <= today;
-  let next = computeNextDueDate(recurrence, dueDate);
+  if (!dueDate) return null;
+  const parsed = parseRecurrence(recurrence);
+  if (!parsed) return null;
+
+  const isPast = (value: string) => (includeToday ? value < today : value <= today);
+  const { date, timeSuffix } = splitDueDate(dueDate);
+  const anchorDay = anchorDayOf(parsed, date);
+  let next = advance(parsed, date, anchorDay);
   // A bounded loop: daily recurrence a few years overdue is still well under the cap
-  for (let i = 0; next && isPast(next) && i < 5000; i++) {
-    next = computeNextDueDate(recurrence, next);
+  for (let i = 0; isPast(format(next, "yyyy-MM-dd")) && i < 5000; i++) {
+    next = advance(parsed, next, anchorDay);
   }
-  return next;
+  return format(next, "yyyy-MM-dd") + timeSuffix;
 }
 
+/**
+ * The occurrence right after `currentDueDate`. Monthly and yearly series keep the anchor
+ * day stored in the recurrence ("MONTHLY:1:31"); without one, a date clamped by a shorter
+ * month stays on the shorter day, because the original day is not known.
+ */
 export function computeNextDueDate(recurrence: string, currentDueDate: string): string | null {
   if (!currentDueDate) return null;
 
   const parsed = parseRecurrence(recurrence);
   if (!parsed) return null;
 
-  const hasTime = currentDueDate.includes("T");
-  const dateStr = hasTime ? currentDueDate.split("T")[0] : currentDueDate;
-  const timeSuffix = hasTime ? `T${currentDueDate.split("T")[1]}` : "";
-
-  const [year, month, day] = dateStr.split("-").map(Number);
-  const date = new Date(year, month - 1, day);
-
-  let next: Date;
-
-  switch (parsed.type) {
-    case "DAILY":
-      next = addDays(date, parsed.interval);
-      break;
-
-    case "WEEKLY": {
-      const currentDay = getDay(date); // 0=Sun
-      const sorted = parsed.days;
-      const laterThisWeek = sorted.find((d) => d > currentDay);
-      if (laterThisWeek !== undefined) {
-        // Still within same week cycle — no interval skip
-        next = addDays(date, laterThisWeek - currentDay);
-      } else {
-        // Wrap to first day of next cycle — skip (interval - 1) extra weeks
-        const daysToNextWeek = 7 - currentDay + sorted[0];
-        const extraWeeks = (parsed.interval - 1) * 7;
-        next = addDays(date, daysToNextWeek + extraWeeks);
-      }
-      break;
-    }
-
-    case "MONTHLY":
-      next = addMonths(date, parsed.interval);
-      break;
-
-    case "MONTHLY_LAST":
-      next = lastDayOfMonth(addMonths(date, parsed.interval));
-      break;
-
-    case "YEARLY":
-      next = addYears(date, parsed.interval);
-      break;
-  }
-
+  const { date, timeSuffix } = splitDueDate(currentDueDate);
+  const next = advance(parsed, date, anchorDayOf(parsed, date));
   return format(next, "yyyy-MM-dd") + timeSuffix;
 }
