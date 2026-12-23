@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import type { Database } from "@/server/db";
 import * as schema from "@/server/db/schema";
 import type { ITaskAiAnalysisRepository } from "@/domain/repositories/task-ai-analysis.repository";
@@ -62,6 +62,29 @@ export class DrizzleTaskAiAnalysisRepository implements ITaskAiAnalysisRepositor
       })
       .returning();
     return toEntity(result);
+  }
+
+  async upsertMany(inputs: CreateAiAnalysisInput[]): Promise<void> {
+    if (inputs.length === 0) return;
+    const t = schema.taskAiAnalyses;
+    await this.db
+      .insert(t)
+      .values(inputs)
+      .onConflictDoUpdate({
+        target: t.taskId,
+        set: {
+          isActionable: sql`excluded.${sql.identifier(t.isActionable.name)}`,
+          suggestion: sql`excluded.${sql.identifier(t.suggestion.name)}`,
+          suggestedTitle: sql`excluded.${sql.identifier(t.suggestedTitle.name)}`,
+          projectName: sql`excluded.${sql.identifier(t.projectName.name)}`,
+          decomposition: sql`excluded.${sql.identifier(t.decomposition.name)}`,
+          duplicateTaskId: sql`excluded.${sql.identifier(t.duplicateTaskId.name)}`,
+          callIntent: sql`excluded.${sql.identifier(t.callIntent.name)}`,
+          shoppingDistribution: sql`excluded.${sql.identifier(t.shoppingDistribution.name)}`,
+          analyzedTitle: sql`excluded.${sql.identifier(t.analyzedTitle.name)}`,
+          createdAt: new Date(),
+        },
+      });
   }
 
   async deleteByTaskId(taskId: string): Promise<void> {

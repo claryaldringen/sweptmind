@@ -13,6 +13,7 @@ import { DrizzleAttachmentRepository } from "./persistence/drizzle-attachment.re
 import { DrizzleTaskAiAnalysisRepository } from "./persistence/drizzle-task-ai-analysis.repository";
 import { DrizzlePushSubscriptionRepository } from "./persistence/drizzle-push-subscription.repository";
 import { DrizzleAiUsageRepository } from "./persistence/drizzle-ai-usage.repository";
+import { DrizzleAiContextRepository } from "./persistence/drizzle-ai-context.repository";
 import { DrizzleConnectionInviteRepository } from "./persistence/drizzle-connection-invite.repository";
 import { DrizzleUserConnectionRepository } from "./persistence/drizzle-user-connection.repository";
 import { DrizzleSharedTaskRepository } from "./persistence/drizzle-shared-task.repository";
@@ -61,6 +62,7 @@ const subscriptionRepo = new DrizzleSubscriptionRepository(db);
 const attachmentRepo = new DrizzleAttachmentRepository(db);
 const aiAnalysisRepo = new DrizzleTaskAiAnalysisRepository(db);
 const aiUsageRepo = new DrizzleAiUsageRepository(db);
+const aiContextRepo = new DrizzleAiContextRepository(db);
 const pushSubRepo = new DrizzlePushSubscriptionRepository(db);
 
 const connectionInviteRepo = new DrizzleConnectionInviteRepository(db);
@@ -178,6 +180,7 @@ export const services = {
     userRepo,
     aiUsageRepo,
     stepRepo,
+    aiContextRepo,
   ),
   pushSubscription: new PushSubscriptionService(pushSubRepo),
   connection: new ConnectionService(

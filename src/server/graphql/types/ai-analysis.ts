@@ -1,6 +1,9 @@
+import { GraphQLError } from "graphql";
 import { builder } from "../builder";
 import { TaskAiAnalysisRef } from "./refs";
 import type { ShoppingItem, ShoppingItemSuggestion } from "@/domain/entities/task-ai-analysis";
+import { AiAnalysisError } from "@/domain/services/ai.service";
+import { LlmError } from "@/domain/ports/llm-provider";
 
 const CallIntentRef = builder.objectRef<{ name: string; reason: string | null }>("CallIntent");
 CallIntentRef.implement({
@@ -89,7 +92,22 @@ builder.mutationField("analyzeTask", (t) =>
     },
     resolve: async (_root, args, ctx) => {
       if (!ctx.userId) return null;
-      return ctx.services.ai.analyzeTask(args.taskId, ctx.userId, args.locale ?? "en");
+      try {
+        return await ctx.services.ai.analyzeTask(args.taskId, ctx.userId, args.locale ?? "en");
+      } catch (error) {
+        // Plain errors are masked in production; the client needs the code to decide
+        // between "stop asking" and "retry later" (src/hooks/use-task-analysis.ts)
+        if (error instanceof AiAnalysisError) {
+          throw new GraphQLError(error.message, { extensions: { code: error.code } });
+        }
+        if (error instanceof LlmError) {
+          console.error("[ai] analysis failed:", error.kind, error.message);
+          throw new GraphQLError("AI analysis failed", {
+            extensions: { code: `AI_PROVIDER_${error.kind.toUpperCase()}` },
+          });
+        }
+        throw error;
+      }
     },
   }),
 );
