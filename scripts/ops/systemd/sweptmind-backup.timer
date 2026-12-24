@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily SweptMind backup
+
+[Timer]
+# Server time; early morning, away from the per-minute push timer's busy hours.
+OnCalendar=*-*-* 03:20:00
+RandomizedDelaySec=10m
+# Run after boot if the machine was off at the scheduled time.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

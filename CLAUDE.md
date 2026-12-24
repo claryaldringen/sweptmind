@@ -29,7 +29,8 @@ yarn typecheck            # TypeScript kontrola typů
 yarn test                 # Spustit testy (Vitest)
 yarn check                # Spustit vše: lint + format + typecheck + test
 yarn db:push              # Pushnutí Drizzle schématu do DB
-yarn db:generate          # Generování SQL migrací
+yarn db:generate          # Generování SQL migrací do drizzle/ (--name <popis>)
+yarn db:migrate           # Aplikace migrací z drizzle/ (server – až po kroku ze scripts/release/baseline-migrations.md)
 yarn db:seed              # Seedování testovacích dat (tsx scripts/seed.ts)
 yarn db:studio            # Drizzle Studio GUI
 yarn codegen              # Generování GraphQL TypeScript typů
@@ -148,7 +149,7 @@ src/
 - `steps` — Podúkoly v rámci úkolu
 - `tags`, `task_tags`, `locations` — štítky a místa (místo může mít úkol, seznam i štítek)
 - `task_attachments` — přílohy (soubor na disku, řádek mizí kaskádou s úkolem; soubor maže `AttachmentService`)
-- `user_connections`, `connection_invites`, `shared_tasks` — propojení uživatelů a sdílené úkoly (příjemce má vlastní kopii úkolu)
+- `user_connections`, `connection_invites`, `shared_tasks` — propojení uživatelů a sdílené úkoly (příjemce má vlastní kopii úkolu; jeden úkol jde jednomu propojení sdílet jen jednou – unikátní `(source_task_id, connection_id)`)
 - `subscriptions`, `payment_requests`, `payment_credits` — Premium (zaplaceno do `current_period_end`), požadavky na platbu v Účtárně a kniha připsaných plateb; `bank_payments` je jen historie
 - `calendar_sync` — vazba úkolu na událost (CalDAV UID, Google event id)
 - `api_tokens`, `push_subscriptions`, `task_ai_analyses`, `ai_usage` — tokeny CLI, zařízení pro push, AI analýzy a měsíční limit
@@ -161,6 +162,8 @@ src/
   ```bash
   ssh root@204.168.176.128 "cd /opt/sweptmind && yarn db:push"
   ```
+  `db:push` se u přejmenování a mazání ptá – vydání s takovou změnou má postup a přípravu dat ve `scripts/release/` (aktuálně `scripts/release/README.md` pro vydání 2026-12).
+- **Po přechodu na migrace** (platí, až na serveru proběhne jednorázový krok ze `scripts/release/baseline-migrations.md` – do té doby platí bod výše; kdo krok provede, ať starý bod smaže a tuhle závorku taky): ke každé změně schématu patří migrace – `yarn db:generate --name <popis>`, vygenerované SQL v `drizzle/` přečíst, případnou přípravu dat dopsat do něj a commitnout spolu se schématem. Lokálně dál `yarn db:push`. Na serveru se schéma mění jen přes `yarn db:migrate` (neptá se, běží v transakci), nikdy přes `db:push`. Soubor `drizzle/0000_baseline.sql` se po tom kroku už nepřegenerovává ani needituje.
 
 ## Deployment
 
@@ -174,6 +177,7 @@ src/
   ```bash
   ssh root@204.168.176.128 "cd /opt/sweptmind && git pull && yarn install && yarn build && pm2 restart sweptmind"
   ```
+- **Skripty pro server** (`scripts/ops/`, popis v `scripts/ops/README.md`; pouští se ručně na serveru, samy se nenasadí): `backup.sh` (dump DB + přílohy, retence, volitelně kopie mimo server; systemd jednotky v `scripts/ops/systemd/`, obnova v `restore.md`) a `deploy.sh` (build stranou v `/opt/sweptmind-build`, při změně schématu se zastaví, kontrola `/api/health` + `/api/version`, `--rollback`). Dokud nejsou na serveru vyzkoušené, platí postup výše.
 
 ## Mobilní roadmap
 
