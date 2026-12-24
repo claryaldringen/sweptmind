@@ -6,6 +6,7 @@ import type { IListRepository } from "../repositories/list.repository";
 import type { IUserRepository } from "../repositories/user.repository";
 import type { INotificationSender } from "../ports/notification-sender";
 import type { TaskSharingService } from "./task-sharing.service";
+import { conflict, invalid, notFound } from "../errors";
 
 /**
  * What the invite page shows. `viewer` says what the person looking at it can do:
@@ -76,18 +77,19 @@ export class ConnectionService {
 
   async acceptInvite(token: string, userId: string): Promise<UserConnection> {
     const invite = await this.inviteRepo.findByToken(token);
-    if (!invite) throw new Error("Invite not found");
-    if (invite.status !== "pending") throw new Error("Invite already used");
-    if (invite.fromUserId === userId) throw new Error("Cannot connect with yourself");
-    if (!this.isUsable(invite)) throw new Error("Invite expired");
+    if (!invite) throw notFound("invite");
+    if (invite.status !== "pending") throw conflict("INVITE_USED", "Invite already used");
+    if (invite.fromUserId === userId)
+      throw invalid("SELF_CONNECTION", "Cannot connect with yourself");
+    if (!this.isUsable(invite)) throw conflict("INVITE_EXPIRED", "Invite expired");
 
     const existing = await this.connectionRepo.findBetween(invite.fromUserId, userId);
-    if (existing) throw new Error("Already connected");
+    if (existing) throw conflict("ALREADY_CONNECTED", "Already connected");
 
     // The claim is atomic (pending → accepted in one conditional update), so of two people
     // racing on the same token only one gets through.
     const accepted = await this.inviteRepo.accept(token, userId);
-    if (!accepted) throw new Error("Invite already used");
+    if (!accepted) throw conflict("INVITE_USED", "Invite already used");
 
     let connection: UserConnection;
     try {
@@ -129,10 +131,10 @@ export class ConnectionService {
     listId: string | null,
   ): Promise<void> {
     const connection = await this.connectionRepo.findById(connectionId, userId);
-    if (!connection) throw new Error("Connection not found");
+    if (!connection) throw notFound("connection");
     if (listId) {
       const list = await this.listRepo.findById(listId, userId);
-      if (!list) throw new Error("List not found");
+      if (!list) throw notFound("list");
     }
     await this.connectionRepo.updateTargetList(connectionId, userId, listId);
   }

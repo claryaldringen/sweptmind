@@ -5,6 +5,12 @@ import { useRouter } from "next/navigation";
 import { gql } from "@apollo/client";
 import { useMutation } from "@apollo/client/react";
 import { Button } from "@/components/ui/button";
+import { useTranslations } from "@/lib/i18n";
+import {
+  domainErrorKey,
+  getDomainError,
+  HANDLES_DOMAIN_ERRORS_KEY,
+} from "@/lib/apollo/domain-errors";
 import type {
   AcceptConnectionInviteMutation,
   AcceptConnectionInviteMutationVariables,
@@ -24,6 +30,7 @@ interface AcceptButtonProps {
 
 export function AcceptButton({ token, label, loadingLabel }: AcceptButtonProps) {
   const router = useRouter();
+  const { t } = useTranslations();
   const [error, setError] = useState<string | null>(null);
 
   const [acceptInvite, { loading }] = useMutation<
@@ -34,8 +41,11 @@ export function AcceptButton({ token, label, loadingLabel }: AcceptButtonProps) 
       router.push("/settings");
       router.refresh();
     },
+    // Shown inline below, in the visitor's language – no toast on top of it
+    context: { [HANDLES_DOMAIN_ERRORS_KEY]: true },
     onError: (err) => {
-      setError(err.message);
+      const domainError = getDomainError(err);
+      setError(t(domainError ? domainErrorKey(domainError) : "errors.unexpected"));
     },
   });
 

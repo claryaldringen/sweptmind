@@ -727,4 +727,18 @@ export const es: Dictionary = {
       "Escribe a {email} desde el correo de tu cuenta. Eliminaremos la cuenta en un plazo de 30 días.",
     back: "Volver a SweptMind",
   },
+  errors: {
+    unexpected: "Algo salió mal. Inténtalo de nuevo.",
+    notFound: "Este elemento ya no existe – puede que se haya eliminado entretanto.",
+    validation: "No se pudo guardar el cambio – los datos introducidos no son válidos.",
+    conflict: "Este cambio no se puede hacer ahora. Recarga la página e inténtalo de nuevo.",
+    dueDateEndBeforeStart: "El final del plazo no puede ser anterior a su inicio.",
+    circularDependency:
+      "Las tareas se esperarían entre sí – esta dependencia no se puede establecer.",
+    inviteUsed: "Esta invitación ya se ha utilizado.",
+    inviteExpired: "Esta invitación ha caducado.",
+    selfConnection: "No puedes conectarte contigo mismo.",
+    alreadyConnected: "Ya estás conectado con este usuario.",
+    notConnected: "No estás conectado con este usuario.",
+  },
 };

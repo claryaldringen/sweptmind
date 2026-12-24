@@ -1496,7 +1496,12 @@ describe("TaskService", () => {
     it("create odmítne cizí seznam", async () => {
       await expect(
         service.create("user-1", { listId: "foreign-list", title: "x" }),
-      ).rejects.toThrow("List not found");
+      ).rejects.toMatchObject({
+        name: "DomainError",
+        code: "NOT_FOUND",
+        message: "List not found",
+        params: { entity: "list" },
+      });
       expect(listRepo.findById).toHaveBeenCalledWith("foreign-list", "user-1");
       expect(repo.create).not.toHaveBeenCalled();
     });
@@ -1595,9 +1600,10 @@ describe("TaskService", () => {
     });
 
     it("odmítne závislost úkolu na sobě samém", async () => {
-      await expect(service.update("a", "user-1", { blockedByTaskId: "a" })).rejects.toThrow(
-        "Circular dependency",
-      );
+      await expect(service.update("a", "user-1", { blockedByTaskId: "a" })).rejects.toMatchObject({
+        code: "VALIDATION",
+        reason: "CIRCULAR_DEPENDENCY",
+      });
     });
 
     it("odmítne závislost na cizím nebo neexistujícím úkolu", async () => {
@@ -1672,7 +1678,7 @@ describe("TaskService", () => {
 
       await expect(
         service.update("task-1", "user-1", { dueDateEnd: "2026-12-19" }),
-      ).rejects.toThrow("Due date end is before its start");
+      ).rejects.toMatchObject({ code: "VALIDATION", reason: "DUE_DATE_END_BEFORE_START" });
       await expect(
         service.update("task-1", "user-1", { dueDate: "2026-12-25", dueDateEnd: "2026-12-24" }),
       ).rejects.toThrow("Due date end is before its start");

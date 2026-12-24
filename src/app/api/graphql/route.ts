@@ -3,6 +3,7 @@ import { useDepthLimit } from "@envelop/depth-limit";
 import { schema } from "@/server/graphql/schema";
 import { createContext } from "@/server/graphql/context";
 import { createQueryLimitsRule } from "@/server/graphql/query-limits";
+import { maskError } from "@/server/graphql/mask-error";
 import {
   isJsonContentType,
   resolveRequestAuth,
@@ -47,7 +48,9 @@ const yoga = createYoga<ServerContext>({
   graphiql: !isProduction,
   // eslint-disable-next-line react-hooks/rules-of-hooks -- Envelop plugin factory, not a React hook
   plugins: [useDepthLimit({ maxDepth: 10 }), queryLimitsPlugin],
+  // Domain and validation errors reach the client with a code, the rest is masked
   maskedErrors: {
+    maskError,
     isDev: process.env.NODE_ENV === "development",
   },
   logging: process.env.NODE_ENV === "development" ? "debug" : "info",

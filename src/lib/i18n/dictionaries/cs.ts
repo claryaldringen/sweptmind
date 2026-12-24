@@ -707,4 +707,17 @@ export const cs: Dictionary = {
     noAccessBody: "Napiš z e-mailu, pod kterým máš účet, na {email}. Účet smažeme do 30 dnů.",
     back: "Zpět na SweptMind",
   },
+  errors: {
+    unexpected: "Něco se pokazilo. Zkus to prosím znovu.",
+    notFound: "Tahle položka už neexistuje – možná byla mezitím smazána.",
+    validation: "Změnu se nepodařilo uložit – zadané údaje nejsou platné.",
+    conflict: "Změnu teď nejde provést. Obnov stránku a zkus to znovu.",
+    dueDateEndBeforeStart: "Konec termínu nemůže být dřív než jeho začátek.",
+    circularDependency: "Úkoly by čekaly jeden na druhý – tahle závislost nejde nastavit.",
+    inviteUsed: "Tahle pozvánka už byla použita.",
+    inviteExpired: "Platnost pozvánky vypršela.",
+    selfConnection: "Nemůžeš se propojit sám se sebou.",
+    alreadyConnected: "S tímto uživatelem už jsi propojen(a).",
+    notConnected: "S tímto uživatelem nejsi propojen(a).",
+  },
 };

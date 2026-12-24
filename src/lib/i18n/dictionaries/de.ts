@@ -725,4 +725,18 @@ export const de: Dictionary = {
       "Schreib von der E-Mail-Adresse deines Kontos an {email}. Wir löschen das Konto innerhalb von 30 Tagen.",
     back: "Zurück zu SweptMind",
   },
+  errors: {
+    unexpected: "Etwas ist schiefgelaufen. Bitte versuche es erneut.",
+    notFound: "Dieser Eintrag existiert nicht mehr – vielleicht wurde er inzwischen gelöscht.",
+    validation: "Die Änderung konnte nicht gespeichert werden – die Eingaben sind ungültig.",
+    conflict: "Diese Änderung ist gerade nicht möglich. Lade die Seite neu und versuche es erneut.",
+    dueDateEndBeforeStart: "Das Ende des Termins darf nicht vor seinem Beginn liegen.",
+    circularDependency:
+      "Die Aufgaben würden aufeinander warten – diese Abhängigkeit lässt sich nicht setzen.",
+    inviteUsed: "Diese Einladung wurde bereits verwendet.",
+    inviteExpired: "Diese Einladung ist abgelaufen.",
+    selfConnection: "Du kannst dich nicht mit dir selbst verbinden.",
+    alreadyConnected: "Du bist mit diesem Nutzer bereits verbunden.",
+    notConnected: "Du bist mit diesem Nutzer nicht verbunden.",
+  },
 };

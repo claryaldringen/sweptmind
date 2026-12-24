@@ -6,6 +6,7 @@ import type { ITaskRepository } from "../repositories/task.repository";
 import type { IListRepository } from "../repositories/list.repository";
 import type { IUserRepository } from "../repositories/user.repository";
 import type { INotificationSender } from "../ports/notification-sender";
+import { conflict, notFound } from "../errors";
 
 const SYNCED_FIELDS = ["dueDate", "dueDateEnd", "recurrence"] as const;
 
@@ -21,10 +22,10 @@ export class TaskSharingService {
 
   async shareTask(taskId: string, userId: string, targetUserId: string): Promise<SharedTask> {
     const task = await this.taskRepo.findById(taskId, userId);
-    if (!task) throw new Error("Task not found");
+    if (!task) throw notFound("task");
 
     const connection = await this.connectionRepo.findBetween(userId, targetUserId);
-    if (!connection) throw new Error("Not connected with this user");
+    if (!connection) throw conflict("NOT_CONNECTED", "Not connected with this user");
 
     // Sharing is idempotent – a repeated request returns the existing share (no second copy,
     // no second notification).
@@ -80,24 +81,24 @@ export class TaskSharingService {
 
   async unshareTask(sharedTaskId: string, userId: string): Promise<void> {
     const sharedTask = await this.sharedTaskRepo.findById(sharedTaskId);
-    if (!sharedTask) throw new Error("Shared task not found");
+    if (!sharedTask) throw notFound("sharedTask");
 
     const sourceTask = await this.taskRepo.findById(sharedTask.sourceTaskId, userId);
-    if (!sourceTask) throw new Error("Not authorized to unshare this task");
+    if (!sourceTask) throw notFound("sharedTask");
 
     await this.sharedTaskRepo.delete(sharedTaskId);
   }
 
   async getShareInfo(taskId: string, userId: string): Promise<SharedTask[]> {
     const task = await this.taskRepo.findById(taskId, userId);
-    if (!task) throw new Error("Task not found");
+    if (!task) throw notFound("task");
 
     return this.sharedTaskRepo.findBySourceTask(taskId);
   }
 
   async getShareSource(taskId: string, userId: string): Promise<SharedTask | undefined> {
     const task = await this.taskRepo.findById(taskId, userId);
-    if (!task) throw new Error("Task not found");
+    if (!task) throw notFound("task");
 
     return this.sharedTaskRepo.findByTargetTask(taskId);
   }

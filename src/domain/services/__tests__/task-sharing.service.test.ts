@@ -495,7 +495,7 @@ describe("TaskSharingService", () => {
       vi.mocked(mocks.taskRepo.findById).mockResolvedValue(undefined);
 
       await expect(service.unshareTask("shared-1", "other-user")).rejects.toThrow(
-        "Not authorized to unshare this task",
+        "Shared task not found",
       );
 
       expect(mocks.sharedTaskRepo.delete).not.toHaveBeenCalled();

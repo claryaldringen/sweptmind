@@ -23,6 +23,7 @@ import {
 import type { ILocationRepository } from "../repositories/location.repository";
 import type { TaskSharingService } from "./task-sharing.service";
 import type { ITagRepository } from "../repositories/tag.repository";
+import { invalid, notFound } from "../errors";
 
 export interface ImportTaskInput {
   title: string;
@@ -97,13 +98,13 @@ export class TaskService {
 
   private async assertListOwned(listId: string, userId: string): Promise<void> {
     if (!this.listRepo) throw new Error("ListRepository not configured");
-    if (!(await this.listRepo.findById(listId, userId))) throw new Error("List not found");
+    if (!(await this.listRepo.findById(listId, userId))) throw notFound("list");
   }
 
   private async assertLocationOwned(locationId: string, userId: string): Promise<void> {
     if (!this.locationRepo) throw new Error("LocationRepository not configured");
     if (!(await this.locationRepo.findById(locationId, userId))) {
-      throw new Error("Location not found");
+      throw notFound("location");
     }
   }
 
@@ -117,14 +118,14 @@ export class TaskService {
     userId: string,
     blockerId: string,
   ): Promise<void> {
-    if (blockerId === taskId) throw new Error("Circular dependency");
+    if (blockerId === taskId) throw invalid("CIRCULAR_DEPENDENCY", "Circular dependency");
     const blocker = await this.taskRepo.findById(blockerId, userId);
-    if (!blocker) throw new Error("Blocking task not found");
+    if (!blocker) throw notFound("task", "Blocking task not found");
 
     const visited = new Set<string>([taskId, blockerId]);
     let currentId = blocker.blockedByTaskId;
     while (currentId) {
-      if (visited.has(currentId)) throw new Error("Circular dependency");
+      if (visited.has(currentId)) throw invalid("CIRCULAR_DEPENDENCY", "Circular dependency");
       visited.add(currentId);
       const current = await this.taskRepo.findById(currentId, userId);
       currentId = current?.blockedByTaskId ?? null;
@@ -186,7 +187,7 @@ export class TaskService {
     const dueDate = input.dueDate ?? null;
     const dueDateEnd = input.dueDateEnd ?? null;
     if (dueDate && dueDateEnd && isRangeReversed(dueDate, dueDateEnd)) {
-      throw new Error("Due date end is before its start");
+      throw invalid("DUE_DATE_END_BEFORE_START", "Due date end is before its start");
     }
 
     const minSort = await this.taskRepo.findMinSortOrder(input.listId);
@@ -257,7 +258,8 @@ export class TaskService {
     const start = "dueDate" in updates ? updates.dueDate : task.dueDate;
     const end = "dueDateEnd" in updates ? updates.dueDateEnd : task.dueDateEnd;
     if (start && end && isRangeReversed(start, end)) {
-      if (input.dueDateEnd != null) throw new Error("Due date end is before its start");
+      if (input.dueDateEnd != null)
+        throw invalid("DUE_DATE_END_BEFORE_START", "Due date end is before its start");
       // The start moved past an end the caller didn't touch — the end moves along
       if ("dueDate" in updates) updates.dueDateEnd = moveRangeEnd(task.dueDate, end, start);
     }
@@ -309,7 +311,7 @@ export class TaskService {
 
   async update(id: string, userId: string, input: UpdateTaskInput): Promise<Task> {
     const task = await this.taskRepo.findById(id, userId);
-    if (!task) throw new Error("Task not found");
+    if (!task) throw notFound("task");
 
     if (input.listId != null && input.listId !== task.listId) {
       await this.assertListOwned(input.listId, userId);
@@ -331,7 +333,7 @@ export class TaskService {
     const updates = this.buildUpdates(task, input, today);
 
     const updated = await this.taskRepo.update(id, userId, updates);
-    if (!updated) throw new Error("Task not found");
+    if (!updated) throw notFound("task");
 
     const calendar = this.googleCalendarService;
     if (updated.dueDate) this.pushToCalendar(userId, updated);
@@ -365,7 +367,7 @@ export class TaskService {
 
   async toggleCompleted(id: string, userId: string): Promise<Task> {
     const task = await this.taskRepo.findById(id, userId);
-    if (!task) throw new Error("Task not found");
+    if (!task) throw notFound("task");
 
     if (!task.isCompleted && task.recurrence) {
       return this.completeRecurring(task, userId, await this.localToday(userId));
@@ -375,7 +377,7 @@ export class TaskService {
       isCompleted: !task.isCompleted,
       completedAt: !task.isCompleted ? new Date() : null,
     });
-    if (!toggled) throw new Error("Task not found");
+    if (!toggled) throw notFound("task");
 
     if (toggled.dueDate) this.pushToCalendar(userId, toggled);
     if (toggled.isCompleted) {
@@ -403,7 +405,7 @@ export class TaskService {
     };
 
     const rolled = await this.taskRepo.update(task.id, userId, updates);
-    if (!rolled) throw new Error("Task not found");
+    if (!rolled) throw notFound("task");
 
     await this.resetSteps(task.id);
     await this.releaseDependents(task.id, userId);
@@ -689,7 +691,7 @@ export class TaskService {
     if (!this.stepRepo) throw new Error("StepRepository not configured");
 
     const task = await this.taskRepo.findById(taskId, userId);
-    if (!task) throw new Error("Task not found");
+    if (!task) throw notFound("task");
 
     const steps = await this.stepRepo.findByTask(taskId);
 
@@ -722,7 +724,7 @@ export class TaskService {
 
   async clone(id: string, userId: string): Promise<Task> {
     const task = await this.taskRepo.findById(id, userId);
-    if (!task) throw new Error("Task not found");
+    if (!task) throw notFound("task");
     if (!this.stepRepo) throw new Error("StepRepository not configured");
 
     const minSort = await this.taskRepo.findMinSortOrder(task.listId);
