@@ -47,6 +47,21 @@ export const fr: Dictionary = {
     hidePassword: "Masquer le mot de passe",
     tooManyAttempts: "Trop de tentatives de connexion. Réessaie dans un moment.",
   },
+  passwordReset: {
+    unavailable:
+      "La réinitialisation du mot de passe par e-mail n'est pas disponible pour le moment – l'envoi d'e-mails n'est pas configuré dans l'application. Si ton compte est lié à Google, connecte-toi avec Google.",
+    tooManyRequests: "Trop de demandes de réinitialisation du mot de passe. Réessaie plus tard.",
+    mailSubject: "Réinitialisation du mot de passe SweptMind",
+    mailIntro:
+      "Quelqu'un – très probablement toi – a demandé la réinitialisation du mot de passe de ton compte SweptMind.",
+    mailAction: "Définir un nouveau mot de passe",
+    mailExpiry: "Le lien est valable {minutes} minutes et ne peut être utilisé qu'une seule fois.",
+    mailIgnore:
+      "Si tu n'as pas demandé cette réinitialisation, ignore cet e-mail – rien n'a changé sur ton compte.",
+    mailNoPasswordBody:
+      "Quelqu'un – très probablement toi – a demandé la réinitialisation du mot de passe de ton compte SweptMind. Ce compte n'a toutefois pas de mot de passe – tu t'y connectes avec Google.",
+    mailNoPasswordAction: "Se connecter à SweptMind",
+  },
   sidebar: {
     planned: "Planifié",
     nearby: "À proximité",

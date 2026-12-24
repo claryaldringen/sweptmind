@@ -21,9 +21,6 @@ export interface IUserRepository {
   getCalendarTargetListId(userId: string): Promise<string | null>;
   updateOnboardingCompleted(userId: string, completed: boolean): Promise<void>;
   updatePassword(userId: string, hashedPassword: string): Promise<void>;
-  createPasswordResetToken(email: string): Promise<string | null>;
-  validatePasswordResetToken(token: string): Promise<string | null>;
-  deletePasswordResetToken(token: string): Promise<void>;
   updateAiEnabled(userId: string, enabled: boolean): Promise<void>;
   updateClientSettings(userId: string, settings: ClientSettings): Promise<void>;
   updateLlmModel(userId: string, model: string): Promise<void>;

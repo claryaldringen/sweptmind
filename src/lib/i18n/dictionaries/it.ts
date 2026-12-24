@@ -47,6 +47,21 @@ export const it: Dictionary = {
     hidePassword: "Nascondi password",
     tooManyAttempts: "Troppi tentativi di accesso. Riprova tra poco.",
   },
+  passwordReset: {
+    unavailable:
+      "Il recupero della password via e-mail al momento non è disponibile – l'app non ha l'invio delle e-mail configurato. Se il tuo account è collegato a Google, accedi con Google.",
+    tooManyRequests: "Troppe richieste di recupero della password. Riprova più tardi.",
+    mailSubject: "Reimposta la password di SweptMind",
+    mailIntro:
+      "Qualcuno – molto probabilmente tu – ha chiesto di reimpostare la password del tuo account SweptMind.",
+    mailAction: "Imposta una nuova password",
+    mailExpiry: "Il link è valido per {minutes} minuti e può essere usato una sola volta.",
+    mailIgnore:
+      "Se non hai chiesto tu di reimpostare la password, ignora questa e-mail – nel tuo account non è cambiato nulla.",
+    mailNoPasswordBody:
+      "Qualcuno – molto probabilmente tu – ha chiesto di reimpostare la password del tuo account SweptMind. Questo account però non ha una password – accedi con Google.",
+    mailNoPasswordAction: "Accedi a SweptMind",
+  },
   sidebar: {
     planned: "Pianificate",
     nearby: "Nelle vicinanze",

@@ -47,6 +47,22 @@ export const de: Dictionary = {
     hidePassword: "Passwort verbergen",
     tooManyAttempts: "Zu viele Anmeldeversuche. Versuche es in einer Weile erneut.",
   },
+  passwordReset: {
+    unavailable:
+      "Das Zurücksetzen des Passworts per E-Mail ist derzeit nicht verfügbar – in der App ist kein E-Mail-Versand eingerichtet. Wenn dein Konto mit Google verknüpft ist, melde dich über Google an.",
+    tooManyRequests:
+      "Zu viele Anfragen zum Zurücksetzen des Passworts. Versuche es später noch einmal.",
+    mailSubject: "SweptMind-Passwort zurücksetzen",
+    mailIntro:
+      "Jemand – vermutlich du – hat das Zurücksetzen des Passworts für dein SweptMind-Konto angefordert.",
+    mailAction: "Neues Passwort festlegen",
+    mailExpiry: "Der Link ist {minutes} Minuten gültig und kann nur einmal verwendet werden.",
+    mailIgnore:
+      "Wenn du das Zurücksetzen nicht angefordert hast, ignoriere diese E-Mail – an deinem Konto hat sich nichts geändert.",
+    mailNoPasswordBody:
+      "Jemand – vermutlich du – hat das Zurücksetzen des Passworts für dein SweptMind-Konto angefordert. Dieses Konto hat jedoch kein Passwort – du meldest dich über Google an.",
+    mailNoPasswordAction: "Bei SweptMind anmelden",
+  },
   sidebar: {
     planned: "Geplant",
     nearby: "In der Nähe",
