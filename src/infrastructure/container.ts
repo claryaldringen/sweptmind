@@ -26,6 +26,8 @@ import { OpenAiCompatibleProvider } from "./llm/openai-compatible-provider";
 import { StripePaymentGateway } from "./payment/stripe-payment-gateway";
 import { readUctarnaConfig } from "./payment/uctarna-config";
 import { UctarnaPaymentRequestGateway } from "./payment/uctarna-payment-request-gateway";
+import { SmtpMailer } from "./mail/smtp-mailer";
+import { composePasswordResetMail } from "./mail/password-reset-mail";
 import { LocalFilesystemBlobStorage } from "./blob/local-filesystem-blob-storage";
 import { TaskService } from "@/domain/services/task.service";
 import { ListService } from "@/domain/services/list.service";
@@ -48,6 +50,9 @@ import { ConnectionService } from "@/domain/services/connection.service";
 import { TaskSharingService } from "@/domain/services/task-sharing.service";
 import { ApiTokenService } from "@/domain/services/api-token.service";
 import { AccountService } from "@/domain/services/account.service";
+import { PasswordResetService } from "@/domain/services/password-reset.service";
+import { publicBaseUrl } from "@/lib/public-url";
+import { DrizzlePasswordResetTokenRepository } from "./persistence/drizzle-password-reset-token.repository";
 import { DrizzleApiTokenRepository } from "./persistence/drizzle-api-token.repository";
 import { IdempotencyService } from "@/domain/services/idempotency.service";
 import { DrizzleIdempotencyRepository } from "./persistence/drizzle-idempotency.repository";
@@ -76,6 +81,7 @@ const sharedTaskRepo = new DrizzleSharedTaskRepository(db);
 const apiTokenRepo = new DrizzleApiTokenRepository(db);
 const idempotencyRepo = new DrizzleIdempotencyRepository(db);
 const taskOwnershipRepo = new DrizzleTaskOwnershipRepository(db);
+const passwordResetTokenRepo = new DrizzlePasswordResetTokenRepository(db);
 const pushDispatcher = new PushDispatcher(pushSubRepo);
 const notificationSender = new PushNotificationSender(pushSubRepo, pushDispatcher, userRepo);
 export const taskReminderJob = new TaskReminderJob(db, pushDispatcher);
@@ -93,6 +99,9 @@ export const uctarnaConfig = readUctarnaConfig();
 const paymentRequestGateway = uctarnaConfig
   ? new UctarnaPaymentRequestGateway(uctarnaConfig)
   : null;
+
+// Reads SMTP_* and MAIL_FROM on first use; without them it reports "not configured"
+const mailer = new SmtpMailer();
 
 const bcryptHasher: IPasswordHasher = {
   hash: (password) => hash(password, 12),
@@ -185,6 +194,14 @@ export const services = {
   ),
   calendar: new CalendarService(calendarSyncRepo, taskRepo),
   auth: new AuthService(userRepo, bcryptHasher),
+  passwordReset: new PasswordResetService({
+    users: userRepo,
+    tokens: passwordResetTokenRepo,
+    hasher: bcryptHasher,
+    mailer,
+    composeMail: composePasswordResetMail,
+    getBaseUrl: publicBaseUrl,
+  }),
   user: new UserService(userRepo, listRepo),
   onboarding: new OnboardingService(listRepo, locationRepo, userRepo),
   subscription: subscriptionService,

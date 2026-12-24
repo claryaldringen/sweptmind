@@ -47,6 +47,22 @@ export const es: Dictionary = {
     hidePassword: "Ocultar contraseña",
     tooManyAttempts: "Demasiados intentos de inicio de sesión. Inténtalo de nuevo en un rato.",
   },
+  passwordReset: {
+    unavailable:
+      "El restablecimiento de la contraseña por correo no está disponible ahora mismo – la aplicación no tiene configurado el envío de correos. Si tu cuenta está vinculada a Google, inicia sesión con Google.",
+    tooManyRequests:
+      "Demasiadas solicitudes de restablecimiento de contraseña. Inténtalo de nuevo más tarde.",
+    mailSubject: "Restablece tu contraseña de SweptMind",
+    mailIntro:
+      "Alguien – probablemente tú – ha pedido restablecer la contraseña de tu cuenta de SweptMind.",
+    mailAction: "Establecer una nueva contraseña",
+    mailExpiry: "El enlace es válido durante {minutes} minutos y solo se puede usar una vez.",
+    mailIgnore:
+      "Si no has pedido restablecer la contraseña, ignora este correo – no ha cambiado nada en tu cuenta.",
+    mailNoPasswordBody:
+      "Alguien – probablemente tú – ha pedido restablecer la contraseña de tu cuenta de SweptMind. Sin embargo, esta cuenta no tiene contraseña – inicias sesión con Google.",
+    mailNoPasswordAction: "Iniciar sesión en SweptMind",
+  },
   sidebar: {
     planned: "Planificadas",
     nearby: "Cerca de ti",

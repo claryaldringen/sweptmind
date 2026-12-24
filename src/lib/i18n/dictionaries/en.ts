@@ -45,6 +45,20 @@ export const en: Dictionary = {
     hidePassword: "Hide password",
     tooManyAttempts: "Too many sign-in attempts. Try again in a while.",
   },
+  passwordReset: {
+    unavailable:
+      "Password reset by e-mail is not available right now – the app has no e-mail sending set up. If your account is linked to Google, sign in with Google.",
+    tooManyRequests: "Too many password reset requests. Try again later.",
+    mailSubject: "Reset your SweptMind password",
+    mailIntro: "Someone – most likely you – asked to reset the password of your SweptMind account.",
+    mailAction: "Set a new password",
+    mailExpiry: "The link works for {minutes} minutes and can be used only once.",
+    mailIgnore:
+      "If you didn't ask for a password reset, ignore this e-mail – nothing has changed on your account.",
+    mailNoPasswordBody:
+      "Someone – most likely you – asked to reset the password of your SweptMind account. This account has no password, though – you sign in to it with Google.",
+    mailNoPasswordAction: "Sign in to SweptMind",
+  },
   sidebar: {
     planned: "Planned",
     nearby: "Nearby",

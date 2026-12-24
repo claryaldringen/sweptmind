@@ -45,6 +45,20 @@ export const cs: Dictionary = {
     hidePassword: "Skrýt heslo",
     tooManyAttempts: "Příliš mnoho pokusů o přihlášení. Zkus to znovu za chvíli.",
   },
+  passwordReset: {
+    unavailable:
+      "Obnovení hesla e-mailem teď není k dispozici – aplikace nemá nastavené odesílání e-mailů. Pokud máš účet propojený s Googlem, přihlas se přes Google.",
+    tooManyRequests: "Příliš mnoho žádostí o obnovení hesla. Zkus to znovu později.",
+    mailSubject: "Obnovení hesla do SweptMind",
+    mailIntro: "Někdo – nejspíš ty – požádal o obnovení hesla k tvému účtu SweptMind.",
+    mailAction: "Nastavit nové heslo",
+    mailExpiry: "Odkaz platí {minutes} minut a jde použít jen jednou.",
+    mailIgnore:
+      "Pokud jsi o obnovení hesla nežádal(a), tenhle e-mail ignoruj – na tvém účtu se nic nezměnilo.",
+    mailNoPasswordBody:
+      "Někdo – nejspíš ty – požádal o obnovení hesla k tvému účtu SweptMind. Tenhle účet ale heslo nemá – přihlašuješ se k němu přes Google.",
+    mailNoPasswordAction: "Přihlásit se do SweptMind",
+  },
   sidebar: {
     planned: "Plánované",
     nearby: "V okolí",

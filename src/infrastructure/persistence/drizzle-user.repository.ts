@@ -1,9 +1,9 @@
-import { eq, and, or, gt, lt, asc, isNull, sql } from "drizzle-orm";
+import { eq, and, or, lt, asc, isNull, sql } from "drizzle-orm";
 import type { Database } from "@/server/db";
 import * as schema from "@/server/db/schema";
 import type { User, CreateUserInput, ClientSettings } from "@/domain/entities/user";
 import type { IUserRepository } from "@/domain/repositories/user.repository";
-import { hashToken } from "@/lib/crypto";
+import { passwordResetIdentifier } from "./drizzle-password-reset-token.repository";
 
 export class DrizzleUserRepository implements IUserRepository {
   constructor(private readonly db: Database) {}
@@ -36,7 +36,11 @@ export class DrizzleUserRepository implements IUserRepository {
         .delete(schema.users)
         .where(eq(schema.users.id, userId))
         .returning({ email: schema.users.email });
-      // Password reset tokens are keyed by email, not by a foreign key
+      // verification_tokens has no foreign key to users: password reset tokens are keyed
+      // by the user's id, anything of Auth.js by the e-mail
+      await tx
+        .delete(schema.verificationTokens)
+        .where(eq(schema.verificationTokens.identifier, passwordResetIdentifier(userId)));
       if (user?.email) {
         await tx
           .delete(schema.verificationTokens)
@@ -112,50 +116,6 @@ export class DrizzleUserRepository implements IUserRepository {
 
   async updatePassword(userId: string, hashedPassword: string): Promise<void> {
     await this.db.update(schema.users).set({ hashedPassword }).where(eq(schema.users.id, userId));
-  }
-
-  async createPasswordResetToken(email: string): Promise<string | null> {
-    const user = await this.findByEmail(email);
-    if (!user) return null;
-
-    const token = crypto.randomUUID();
-    const hashedTokenValue = hashToken(token);
-    const expires = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
-
-    // The token belongs to the account's stored e-mail, however the request spelled it
-    const identifier = user.email ?? email;
-
-    // Delete any existing tokens for this email
-    await this.db
-      .delete(schema.verificationTokens)
-      .where(eq(schema.verificationTokens.identifier, identifier));
-
-    await this.db.insert(schema.verificationTokens).values({
-      identifier,
-      token: hashedTokenValue,
-      expires,
-    });
-
-    // Return the plain token (for email link); only the hash is stored in DB
-    return token;
-  }
-
-  async validatePasswordResetToken(token: string): Promise<string | null> {
-    const hashedTokenValue = hashToken(token);
-    const result = await this.db.query.verificationTokens.findFirst({
-      where: and(
-        eq(schema.verificationTokens.token, hashedTokenValue),
-        gt(schema.verificationTokens.expires, new Date()),
-      ),
-    });
-    return result?.identifier ?? null;
-  }
-
-  async deletePasswordResetToken(token: string): Promise<void> {
-    const hashedTokenValue = hashToken(token);
-    await this.db
-      .delete(schema.verificationTokens)
-      .where(eq(schema.verificationTokens.token, hashedTokenValue));
   }
 
   async updateAiEnabled(userId: string, enabled: boolean): Promise<void> {

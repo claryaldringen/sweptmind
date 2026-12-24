@@ -50,21 +50,4 @@ export class AuthService {
     this.dummyHash ??= this.hasher.hash("sweptmind-dummy-password");
     return this.dummyHash;
   }
-
-  async requestPasswordReset(email: string): Promise<string | null> {
-    return this.userRepo.createPasswordResetToken(email.trim());
-  }
-
-  async resetPassword(token: string, newPassword: string): Promise<boolean> {
-    const email = await this.userRepo.validatePasswordResetToken(token);
-    if (!email) return false;
-
-    const hashedPassword = await this.hasher.hash(newPassword);
-    const user = await this.userRepo.findByEmail(email);
-    if (!user) return false;
-
-    await this.userRepo.updatePassword(user.id, hashedPassword);
-    await this.userRepo.deletePasswordResetToken(token);
-    return true;
-  }
 }

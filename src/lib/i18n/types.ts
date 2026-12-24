@@ -42,6 +42,18 @@ export interface Dictionary {
     hidePassword: string;
     tooManyAttempts: string;
   };
+  /** Password reset: messages of the pages and the text of the e-mails */
+  passwordReset: {
+    unavailable: string;
+    tooManyRequests: string;
+    mailSubject: string;
+    mailIntro: string;
+    mailAction: string;
+    mailExpiry: string;
+    mailIgnore: string;
+    mailNoPasswordBody: string;
+    mailNoPasswordAction: string;
+  };
   sidebar: {
     planned: string;
     nearby: string;
