@@ -568,6 +568,10 @@ export const en: Dictionary = {
     aiCallIntent: "You might want to call",
     aiCallIntentReason: "Reason:",
     aiCallIntentNoContacts: "Open contacts on your phone",
+    aiCallIntentFindNumber: "Find the number in contacts",
+    aiCallIntentContactsHint:
+      "SweptMind looks into your phone's contacts only to find the number. Your contacts stay on the phone – nothing is sent anywhere.",
+    aiCallIntentNoMatch: "Nobody by that name in your contacts",
     aiCallIntentCall: "Call",
     aiShoppingTitle: "Shopping list distribution",
     aiShoppingApplyAll: "Move all",

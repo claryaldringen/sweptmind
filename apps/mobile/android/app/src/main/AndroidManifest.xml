@@ -62,4 +62,9 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!--
+        Phone numbers for "call somebody" tasks (ContactLookupPlugin). Read-only, asked for
+        only after the user taps "find the number in contacts"; nothing is sent to the server.
+    -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
 </manifest>

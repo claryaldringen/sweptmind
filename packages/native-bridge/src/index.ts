@@ -18,4 +18,5 @@ export type {
   LocationPermissions,
   TrackingConfig,
   Contact,
+  ContactsPermissionStatus,
 } from "./types";

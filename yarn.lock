@@ -545,24 +545,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@capacitor-community/contacts@npm:^7.1.0":
-  version: 7.1.0
-  resolution: "@capacitor-community/contacts@npm:7.1.0"
-  peerDependencies:
-    "@capacitor/core": ">=7.0.0"
-  checksum: 10c0/3bc37d996e0c105fdc4c842ebf675948232904b3d8c92774e49a56ab49446b9bd7553670e27e78a93f1e72b0c025d7a14dde4b99d4a5c558e993ad12def5fb0a
-  languageName: node
-  linkType: hard
-
-"@capacitor-community/contacts@npm:^8.0.0":
-  version: 8.0.0
-  resolution: "@capacitor-community/contacts@npm:8.0.0"
-  peerDependencies:
-    "@capacitor/core": ">=8.0.0"
-  checksum: 10c0/4c5d4d35dd0a0a87f15c6e04e40892ab6d4c5406f5ba2f64c191b27c744bbaa25228256b0cd4b7d052b55d73ca8b44f75d1c91232cbcd25121a9c71ce22be1b8
-  languageName: node
-  linkType: hard
-
 "@capacitor/android@npm:^8":
   version: 8.5.3
   resolution: "@capacitor/android@npm:8.5.3"
@@ -5939,7 +5921,6 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@sweptmind/native-bridge@workspace:packages/native-bridge"
   dependencies:
-    "@capacitor-community/contacts": "npm:^8.0.0"
     "@capacitor/app": "npm:^8"
     "@capacitor/browser": "npm:^8"
     "@capacitor/core": "npm:^8"
@@ -16970,7 +16951,7 @@ __metadata:
     "@apollo/client-integration-nextjs": "npm:^0.14.4"
     "@auth/core": "npm:^0.41.3"
     "@auth/drizzle-adapter": "npm:^1.11.3"
-    "@capacitor-community/contacts": "npm:^7.1.0"
+    "@capacitor/core": "npm:^8"
     "@dnd-kit/core": "npm:^6.3.1"
     "@dnd-kit/sortable": "npm:^10.0.0"
     "@dnd-kit/utilities": "npm:^3.2.2"

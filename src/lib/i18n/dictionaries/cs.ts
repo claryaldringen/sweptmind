@@ -564,6 +564,10 @@ export const cs: Dictionary = {
     aiCallIntent: "Možná chceš zavolat",
     aiCallIntentReason: "Důvod:",
     aiCallIntentNoContacts: "Otevři kontakty v telefonu",
+    aiCallIntentFindNumber: "Najít číslo v kontaktech",
+    aiCallIntentContactsHint:
+      "SweptMind se podívá do kontaktů v telefonu jen proto, aby našel číslo. Kontakty zůstávají v telefonu – nikam se neposílají.",
+    aiCallIntentNoMatch: "V kontaktech nikdo takový není",
     aiCallIntentCall: "Zavolat",
     aiShoppingTitle: "Distribuce nákupního seznamu",
     aiShoppingApplyAll: "Přesunout vše",

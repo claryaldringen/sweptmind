@@ -13,6 +13,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(AppInfoPlugin.class);
+        registerPlugin(ContactLookupPlugin.class);
         super.onCreate(savedInstanceState);
         // Edge to edge on every Android version (Android 15+ enforces it from target SDK 35)
         EdgeToEdge.enable(this);

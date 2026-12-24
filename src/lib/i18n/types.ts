@@ -526,6 +526,9 @@ export interface Dictionary {
     aiCallIntent: string;
     aiCallIntentReason: string;
     aiCallIntentNoContacts: string;
+    aiCallIntentFindNumber: string;
+    aiCallIntentContactsHint: string;
+    aiCallIntentNoMatch: string;
     aiCallIntentCall: string;
     aiShoppingTitle: string;
     aiShoppingApplyAll: string;
