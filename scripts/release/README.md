@@ -9,7 +9,7 @@ Tohle vydání mění schéma databáze, takže ho nejde nasadit jen přes `git 
 | Cizí klíče `users.calendar_target_list_id`, `users.google_calendar_target_list_id`, `users.sharing_default_list_id` → `lists.id` (`ON DELETE SET NULL`) | ano – ID smazaných seznamů |
 | Unikátní index `subscriptions_stripe_subscription_id_key` (místo obyčejného `subscriptions_stripe_subscription_id_idx`) | ano – duplicity |
 | Unikátní index `shared_tasks_source_connection_key` na `(source_task_id, connection_id)` | ano – duplicity |
-| Nové tabulky `payment_requests`, `payment_credits`, nové typy `payment_request_kind`, `payment_request_status` | ne |
+| Nové tabulky `payment_requests`, `payment_credits`, `idempotency_keys`, nové typy `payment_request_kind`, `payment_request_status` | ne |
 | Nová hodnota `prepaid` v typu `payment_method` | ne |
 | Nové sloupce `subscriptions.cancel_at_period_end` (default `false`), `subscriptions.stripe_event_at` | ne |
 | Smazaná tabulka `fio_api_calls` | ne (jeden technický řádek) |
@@ -71,7 +71,7 @@ V tabulce „AFTER“ musí být všude 0 a na konci „Committed.“.
 yarn db:push
 ```
 
-drizzle-kit se zeptá třikrát (ověřeno na kopii schématu z `main`):
+drizzle-kit se zeptá na každou novou tabulku a jednou na smazání. Na kopii schématu z `main` byly ověřené tři dotazy níže; od té doby přibyla tabulka `idempotency_keys`, takže čekej ještě jeden dotaz stejného druhu jako 1 a 2 (`Is idempotency_keys table created or renamed…` → první možnost **`+ idempotency_keys  create table`**, Enter):
 
 1. `Is payment_credits table created or renamed from another table?`
    → nech vybranou první možnost **`+ payment_credits  create table`** a dej Enter. (Druhá možnost `~ fio_api_calls › payment_credits rename table` je špatně.)

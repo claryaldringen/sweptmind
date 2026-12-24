@@ -28,7 +28,7 @@ Pro baseline v tomhle commitu to vychází na:
 
 ```sql
 INSERT INTO "drizzle"."__drizzle_migrations" ("hash", "created_at")
-VALUES ('4f7b0b1d903c9861ec79f7a38458718aefb24b027cad352564f91f0dff08679e', 1798103223593);
+VALUES ('5d003923818eeb83de599c8867d4847b8bd4aa49498274b1026836dbb064fdc4', 1798104735112);
 ```
 
 Čísla neopisuj odsud – **baseline se po sloučení ostatních větví přegeneruje** (viz konec) a hodnoty se změní. Vždy použij výstup `node scripts/release/baseline-sql.mjs`, který je spočítá z aktuálních souborů.
@@ -106,6 +106,6 @@ rm -rf drizzle && yarn db:generate --name baseline
 
 ## Co bylo ověřeno (lokálně, na pomocné databázi `sweptmind_migtest`, která je už smazaná)
 
-- `yarn db:migrate` na prázdné databázi vytvoří 23 tabulek a následný `drizzle-kit push` hlásí „No changes detected“ (baseline = schéma v kódu).
+- `yarn db:migrate` na prázdné databázi vytvoří 24 tabulek a následný `drizzle-kit push` hlásí „No changes detected“ (baseline = schéma v kódu).
 - V evidenci vznikl řádek s `hash` = `shasum -a 256 drizzle/0000_baseline.sql` a `created_at` = `when` z journalu – tedy přesně to, co vypisuje `node scripts/release/baseline-sql.mjs`.
 - Na databázi se schématem vytvořeným přes `db:push` (bez evidence) a s daty: SQL z `baseline-sql.mjs` (puštěné dvakrát) vložilo jeden řádek, následné `yarn db:migrate` nic nespustilo a data zůstala.
