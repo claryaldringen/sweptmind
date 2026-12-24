@@ -71,4 +71,14 @@ describe("MutationQueue", () => {
     expect(await queue.count()).toBe(0);
     expect(idb.fake.data.get(QUEUE_KEY)).toEqual([]);
   });
+
+  it("stores the idempotency key of the mutation, or makes one for the entry", async () => {
+    const queue = new MutationQueue();
+    const keyed = await queue.enqueue({ ...input("A"), idempotencyKey: "key-a" });
+    const plain = await queue.enqueue(input("B"));
+
+    const stored = await new MutationQueue().getAll();
+    expect(stored.map((m) => m.idempotencyKey)).toEqual(["key-a", plain.id]);
+    expect(keyed.idempotencyKey).toBe("key-a");
+  });
 });

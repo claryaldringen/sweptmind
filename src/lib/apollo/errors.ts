@@ -1,4 +1,5 @@
 import type { ApolloLink } from "@apollo/client";
+import { IDEMPOTENCY_IN_PROGRESS_CODE } from "@/domain/entities/idempotency";
 import {
   CombinedGraphQLErrors,
   LinkError,
@@ -26,6 +27,10 @@ function isTransientStatus(status: number): boolean {
 
 export function classifySyncError(error: unknown): SyncErrorKind {
   if (CombinedGraphQLErrors.is(error)) {
+    // The first attempt with the same idempotency key is still running on the server
+    if (error.errors.some((e) => e.extensions?.code === IDEMPOTENCY_IN_PROGRESS_CODE)) {
+      return "transient";
+    }
     // Pothos scope-auth: "Not authorized to resolve Mutation.x". A domain rejection
     // (NOT_FOUND, VALIDATION, CONFLICT) is never a lost session, whatever its wording.
     const unauthorized = error.errors.some(

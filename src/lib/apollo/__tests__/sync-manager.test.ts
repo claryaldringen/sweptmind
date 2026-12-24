@@ -293,4 +293,77 @@ describe("SyncManager", () => {
 
     expect(listener).toHaveBeenLastCalledWith({ state: "idle", pendingCount: 1, failedCount: 0 });
   });
+
+  describe("idempotency key", () => {
+    const sentKeys = () =>
+      client.mutate.mock.calls.map(([options]) => options.context.headers["x-idempotency-key"]);
+
+    it("replays a mutation with the key it was first sent with", async () => {
+      online = false;
+      await manager.enqueue("a", DOC("a"), { id: "a" }, "key-of-the-first-attempt");
+      online = true;
+
+      await manager.replay();
+
+      expect(sentKeys()).toEqual(["key-of-the-first-attempt"]);
+      expect(client.mutate.mock.calls[0][0].context[REPLAY_CONTEXT_KEY]).toBe(true);
+    });
+
+    it("uses the same key again when the replay itself does not get an answer", async () => {
+      await queueOffline(manager, "a");
+      client.mutate.mockRejectedValueOnce(networkError());
+
+      await manager.replay();
+      await manager.replay();
+
+      const keys = sentKeys();
+      expect(keys).toHaveLength(2);
+      expect(keys[0]).toBeTruthy();
+      expect(keys[1]).toBe(keys[0]);
+    });
+
+    it("keeps the key across an app restart", async () => {
+      await queueOffline(manager, "a");
+      client.mutate.mockRejectedValueOnce(networkError());
+      await manager.replay();
+
+      // The app was killed before the answer arrived: a new manager reads the same queue
+      const restarted = createManager();
+      restarted.attach(client as never);
+      await restarted.replay();
+
+      const keys = sentKeys();
+      expect(keys).toHaveLength(2);
+      expect(keys[1]).toBe(keys[0]);
+    });
+
+    it("falls back to the entry id for mutations queued before keys existed", async () => {
+      idb.fake.set("sweptmind-mutation-queue", [
+        {
+          id: "legacy-entry-id",
+          operationName: "a",
+          variables: {},
+          documentStr: DOC("a"),
+          timestamp: 1,
+        },
+      ]);
+
+      await manager.replay();
+
+      expect(sentKeys()).toEqual(["legacy-entry-id"]);
+    });
+
+    it("keeps a mutation whose first attempt is still running on the server", async () => {
+      await queueOffline(manager, "a");
+      client.mutate.mockRejectedValueOnce(
+        new CombinedGraphQLErrors({
+          errors: [{ message: "busy", extensions: { code: "IDEMPOTENCY_IN_PROGRESS" } }],
+        }),
+      );
+
+      await manager.replay();
+
+      expect(manager.getSnapshot()).toMatchObject({ pendingCount: 1, failedCount: 0 });
+    });
+  });
 });
