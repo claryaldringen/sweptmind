@@ -52,10 +52,14 @@ cd apps/mobile && npx cap open ios        # Otevřít v Xcode
 
 # Desktop (Electron)
 cd apps/desktop && yarn dev               # Dev mode (macOS)
-cd apps/desktop && yarn build             # Build .dmg (universal, ad-hoc podpis – bez Apple Developer ID)
+cd apps/desktop && yarn build             # Build .dmg (universal, ad-hoc podpis – bez Apple Developer ID); nejdřív pustí testy
+cd apps/desktop && yarn test              # Testy čisté logiky (node --test nad dist/, bez Electronu)
 # Vydání pro Mac: zvednout "version" v apps/desktop/package.json, commit, push, pak
 # git tag desktop-vX.Y.Z && git push origin desktop-vX.Y.Z   # .github/workflows/desktop.yml → GitHub Release
 # Nastavení v prohlížeči na Macu odkazuje na releases/latest/download/SweptMind.dmg
+# Automatická aktualizace není (Squirrel.Mac chce Developer ID). Aplikace se po startu a pak jednou denně zeptá GitHub Releases
+# na nejnovější tag desktop-v* a nabídne stažení („Později“ = 3 dny klid pro tu verzi); v menu je „Zkontrolovat aktualizace…“.
+# Electron drž na podporované řadě – starou verzi uživatelům vymění jen nové vydání, které si sami stáhnou.
 
 # CLI (npm balíček sweptmind-cli) – vydání přes GitHub Actions (npm Trusted Publishing, bez tokenu)
 # 1. zvednout "version" v packages/cli/package.json, commit, push
@@ -71,7 +75,8 @@ apps/
 │   ├── android/           # Android projekt (verzovaný – nativní úpravy, AppInfo plugin, FCM meta-data)
 │   └── ios/               # Auto-generated (gitignored)
 ├── desktop/               # Electron (macOS) — Dock persistence
-│   ├── src/main.ts        # Main process
+│   ├── src/main.ts        # Main process (okno, navigace jen na web aplikace, oprávnění, menu)
+│   ├── src/updater.ts     # Upozornění na novou verzi (update-check.ts = čistá logika s testy)
 │   └── src/preload.ts     # electronAPI marker
 packages/
 └── native-bridge/         # Port/adapter pattern pro nativní funkce

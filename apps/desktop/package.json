@@ -1,6 +1,6 @@
 {
   "name": "sweptmind-desktop",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "SweptMind desktop app for macOS",
   "author": "SweptMind",
@@ -8,12 +8,14 @@
   "scripts": {
     "generate-build-info": "node -e \"const h=require('child_process').execSync('git rev-parse --short HEAD').toString().trim(); const t=new Date().toISOString(); require('fs').writeFileSync('src/build-info.ts', 'export const BUILD_HASH = \\\"'+h+'\\\";\\nexport const BUILD_TIME = \\\"'+t+'\\\";\\n');\"",
     "dev": "yarn generate-build-info && tsc && electron dist/main.js",
-    "build": "yarn generate-build-info && tsc && electron-builder",
+    "build": "yarn generate-build-info && tsc && node --test test/*.test.mjs && electron-builder",
+    "test": "yarn generate-build-info && tsc && node --test test/*.test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "electron": "33.4.0",
-    "electron-builder": "^25",
+    "@electron/fuses": "^1.8.0",
+    "electron": "45.8.2",
+    "electron-builder": "^26.18.0",
     "typescript": "^5"
   }
 }
