@@ -20,7 +20,6 @@ export interface Dictionary {
     alreadyHaveAccount: string;
     signUpSuccessLoginFailed: string;
     continueGoogle: string;
-    continueFacebook: string;
     forgotPassword: string;
     forgotPasswordTitle: string;
     forgotPasswordDescription: string;

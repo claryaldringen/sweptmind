@@ -23,7 +23,6 @@ export const it: Dictionary = {
     signUpSuccessLoginFailed:
       "Registrazione completata, ma l'accesso non è riuscito. Prova ad accedere manualmente.",
     continueGoogle: "Continua con Google",
-    continueFacebook: "Continua con Facebook",
     forgotPassword: "Password dimenticata?",
     forgotPasswordTitle: "Reimposta password",
     forgotPasswordDescription:

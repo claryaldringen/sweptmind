@@ -23,7 +23,6 @@ export const de: Dictionary = {
     signUpSuccessLoginFailed:
       "Die Registrierung hat geklappt, aber die Anmeldung ist fehlgeschlagen. Bitte melde dich manuell an.",
     continueGoogle: "Weiter mit Google",
-    continueFacebook: "Weiter mit Facebook",
     forgotPassword: "Passwort vergessen?",
     forgotPasswordTitle: "Passwort zurücksetzen",
     forgotPasswordDescription:

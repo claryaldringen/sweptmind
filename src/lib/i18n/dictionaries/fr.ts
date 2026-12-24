@@ -23,7 +23,6 @@ export const fr: Dictionary = {
     signUpSuccessLoginFailed:
       "Inscription réussie, mais la connexion a échoué. Essayez de vous connecter.",
     continueGoogle: "Continuer avec Google",
-    continueFacebook: "Continuer avec Facebook",
     forgotPassword: "Mot de passe oublié ?",
     forgotPasswordTitle: "Réinitialiser le mot de passe",
     forgotPasswordDescription:

@@ -36,7 +36,7 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   title: { default: "SweptMind", template: "%s | SweptMind" },
   description: "GTD-inspired task management app. Stay organized, get things done.",
-  metadataBase: new URL(process.env.AUTH_URL || "http://localhost:3000"),
+  metadataBase: new URL(process.env.AUTH_URL || "http://localhost:3006"),
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,

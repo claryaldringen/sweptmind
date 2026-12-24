@@ -22,7 +22,6 @@ export const en: Dictionary = {
     alreadyHaveAccount: "Already have an account?",
     signUpSuccessLoginFailed: "Registration succeeded but sign-in failed. Please try logging in.",
     continueGoogle: "Continue with Google",
-    continueFacebook: "Continue with Facebook",
     forgotPassword: "Forgot your password?",
     forgotPasswordTitle: "Reset password",
     forgotPasswordDescription: "Enter your email and we'll send you a link to reset your password.",

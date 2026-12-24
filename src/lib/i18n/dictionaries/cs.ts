@@ -22,7 +22,6 @@ export const cs: Dictionary = {
     alreadyHaveAccount: "Máš už účet?",
     signUpSuccessLoginFailed: "Registrace proběhla, ale přihlášení selhalo. Přihlas se ručně.",
     continueGoogle: "Pokračovat přes Google",
-    continueFacebook: "Pokračovat přes Facebook",
     forgotPassword: "Zapomněl/a jsi heslo?",
     forgotPasswordTitle: "Obnovení hesla",
     forgotPasswordDescription: "Zadej svůj e-mail a my ti pošleme odkaz pro obnovení hesla.",

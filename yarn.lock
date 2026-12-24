@@ -7716,6 +7716,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"dotenv@npm:^18.0.10":
+  version: 18.0.10
+  resolution: "dotenv@npm:18.0.10"
+  bin:
+    dotenv: dist/cli.cjs
+  checksum: 10c0/f07945aeb35f78fe54495025fb10c155cbefa15bdd04a4063aba8519d2756c647ce43f3e0cacbab1e5a7200376f740cbe3e4e7432571ecf4d99eeade7c1dd3a7
+  languageName: node
+  linkType: hard
+
 "drizzle-kit@npm:^0.31.11":
   version: 0.31.11
   resolution: "drizzle-kit@npm:0.31.11"
@@ -14738,6 +14747,7 @@ __metadata:
     cmdk: "npm:^1.1.1"
     dataloader: "npm:^2.2.3"
     date-fns: "npm:^4.1.0"
+    dotenv: "npm:^18.0.10"
     drizzle-kit: "npm:^0.31.11"
     drizzle-orm: "npm:^0.45.4"
     esbuild: "npm:^0.27.3"
