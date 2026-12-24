@@ -92,6 +92,7 @@ function useDataVersion() {
 }
 vi.mock("@/components/providers/app-data-provider", () => ({
   GET_APP_DATA: {},
+  APP_TASK_FIELDS: {},
   useAppData: () => {
     useDataVersion();
     return appData;

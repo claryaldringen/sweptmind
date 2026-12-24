@@ -3,6 +3,7 @@
 import { useSearchParams, useRouter } from "next/navigation";
 import { gql } from "@apollo/client";
 import { useMutation, useQuery, useApolloClient } from "@apollo/client/react";
+import { ensureInActiveTasks, writeOptimisticFields } from "@/lib/apollo/optimistic-fields";
 import { AlertTriangle, ArrowLeft, Copy } from "lucide-react";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { Button } from "@/components/ui/button";
@@ -294,6 +295,8 @@ interface UpdateTaskData {
   };
 }
 
+const ACTIVE_TASK_FRAGMENT = { fragment: APP_TASK_FIELDS, fragmentName: "AppTaskFields" };
+
 interface ToggleCompletedData {
   toggleTaskCompleted: {
     __typename: "Task";
@@ -402,6 +405,8 @@ export function TaskDetailPanel() {
     update(cache, { data }) {
       if (!data?.toggleTaskCompleted) return;
       const { id: completedId, isCompleted } = data.toggleTaskCompleted;
+      // Un-completed from a page of completed tasks: back among the active ones
+      if (!isCompleted) ensureInActiveTasks(cache, completedId, ACTIVE_TASK_FRAGMENT);
       cache.modify({
         fields: {
           activeTasks(existing = [], { readField }) {
@@ -654,11 +659,13 @@ export function TaskDetailPanel() {
   function optimisticUpdate(input: Record<string, unknown>) {
     if (!task) return;
     // Write to cache immediately (instant UI) then fire mutation (network)
-    apolloClient.cache.modify({
-      id: apolloClient.cache.identify({ __typename: "Task", id: task.id }),
-      fields: Object.fromEntries(Object.entries(input).map(([key, value]) => [key, () => value])),
-    });
-    updateTask({ variables: { id: task.id, input } });
+    const revert = writeOptimisticFields(
+      apolloClient.cache,
+      apolloClient.cache.identify({ __typename: "Task", id: task.id }),
+      input,
+    );
+    // Refused by the server (the toast says why): the screen goes back to what is stored
+    updateTask({ variables: { id: task.id, input } }).catch(revert);
   }
 
   const {
@@ -1186,6 +1193,7 @@ export function TaskDetailPanel() {
 
   return (
     <div
+      data-testid="task-detail-panel"
       className={cn("bg-background flex flex-col", isDesktop ? "h-full" : "absolute inset-0 z-10")}
     >
       {!isDesktop && (
