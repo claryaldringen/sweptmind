@@ -13,15 +13,6 @@ const eslintConfig = defineConfig([
       ],
     },
   },
-  {
-    // New with eslint-config-next 16.5 (React Compiler rules). Existing code sets state in
-    // effects after reading the platform / browser APIs; kept as warnings until reworked.
-    files: ["**/*.{ts,tsx}"],
-    rules: {
-      "react-hooks/set-state-in-effect": "warn",
-      "react-hooks/preserve-manual-memoization": "warn",
-    },
-  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:
