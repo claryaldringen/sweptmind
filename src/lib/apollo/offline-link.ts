@@ -1,6 +1,7 @@
 import { ApolloLink, Observable } from "@apollo/client";
 import { print } from "graphql";
 import { isConnectivityError } from "./errors";
+import { idempotencyContext } from "./idempotency";
 import { REPLAY_CONTEXT_KEY } from "./sync-manager";
 
 interface QueueTarget {
@@ -9,6 +10,7 @@ interface QueueTarget {
     operationName: string,
     documentStr: string,
     variables: Record<string, unknown>,
+    idempotencyKey?: string,
   ): Promise<void>;
 }
 
@@ -77,11 +79,17 @@ export function createOfflineLink(sync: QueueTarget): ApolloLink {
       return forward(operation);
     }
 
+    // One key for the direct attempt and every replay: if the response gets lost after the
+    // server has applied the mutation, the replay gets the stored answer instead of a second run
+    const idempotencyKey = crypto.randomUUID();
+    operation.setContext((previous) => idempotencyContext(idempotencyKey, previous.headers));
+
     const queue = (): ApolloLink.Result => {
       void sync.enqueue(
         operation.operationName || "UnknownMutation",
         print(operation.query),
         operation.variables,
+        idempotencyKey,
       );
       return { data: optimisticData(operation) };
     };

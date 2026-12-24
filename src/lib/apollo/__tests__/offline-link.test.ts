@@ -272,4 +272,71 @@ describe("offline link", () => {
     expect(network).toHaveBeenCalledTimes(1);
     expect(sync.enqueue).not.toHaveBeenCalled();
   });
+
+  describe("idempotency key", () => {
+    const sentKey = (operation: ApolloLink.Operation): string | undefined =>
+      operation.getContext().headers?.["x-idempotency-key"];
+
+    it("sends a key with a direct mutation and queues the same key when the response is lost", async () => {
+      const sent: Array<string | undefined> = [];
+      const { sync, client } = setup({
+        shouldQueue: false,
+        network: (operation) => {
+          sent.push(sentKey(operation));
+          // The server may have applied the mutation – only the answer did not arrive
+          return new Observable((observer) => observer.error(new TypeError("Failed to fetch")));
+        },
+      });
+
+      await client.mutate({
+        mutation: TOGGLE,
+        variables: { id: "t1" },
+        optimisticResponse: toggleOptimistic,
+      });
+
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatch(/^[0-9a-f-]{36}$/);
+      expect(sync.enqueue).toHaveBeenCalledTimes(1);
+      expect(sync.enqueue.mock.calls[0][3]).toBe(sent[0]);
+    });
+
+    it("gives every mutation its own key", async () => {
+      const { sync, client } = setup({ shouldQueue: true });
+
+      for (let i = 0; i < 2; i++) {
+        await client.mutate({
+          mutation: TOGGLE,
+          variables: { id: "t1" },
+          optimisticResponse: toggleOptimistic,
+        });
+      }
+
+      const [first, second] = sync.enqueue.mock.calls.map((call) => call[3]);
+      expect(first).toMatch(/^[0-9a-f-]{36}$/);
+      expect(second).toMatch(/^[0-9a-f-]{36}$/);
+      expect(first).not.toBe(second);
+    });
+
+    it("keeps the key of a replayed mutation and the caller's other headers", async () => {
+      const sent: Array<Record<string, string>> = [];
+      const { client } = setup({
+        shouldQueue: true,
+        network: (operation) => {
+          sent.push(operation.getContext().headers);
+          return new Observable((observer) => {
+            observer.next({ data: toggleOptimistic });
+            observer.complete();
+          });
+        },
+      });
+
+      await client.mutate({
+        mutation: TOGGLE,
+        variables: { id: "t1" },
+        context: { [REPLAY_CONTEXT_KEY]: true, headers: { "x-idempotency-key": "stored-key" } },
+      });
+
+      expect(sent).toEqual([{ "x-idempotency-key": "stored-key" }]);
+    });
+  });
 });

@@ -127,6 +127,7 @@ src/
 - **Apollo Client v4:** hooky se importují z `@apollo/client/react`, core z `@apollo/client`. `ApolloClient` + `InMemoryCache` z `@apollo/client-integration-nextjs` pro provider.
 - **JWT sessions** (žádná sessions tabulka) — Credentials provider vyžaduje JWT strategii. JWT nese otisk hesla (`src/lib/session-version.ts`), takže změna hesla nebo smazání účtu staré sessions ukončí
 - **API token není session:** mutace, které spravují přístup nebo platby (tokeny, kalendářový token, odpojení Googlu, platby, smazání účtu), mají `authScopes: { session: true }` – nová taková mutace ho musí mít taky. `src/proxy.ts` musí v matcheru vyjmenovat každou složku z `src/app/(app)` (hlídá test `proxy-matcher.test.ts`)
+- **Mutace z offline fronty jdou s klíčem** `X-Idempotency-Key` (vzniká v `offline-link.ts` při prvním odeslání a ukládá se s položkou fronty). Server (`idempotency-plugin.ts` + `IdempotencyService`, tabulka `idempotency_keys`) mutaci s daným klíčem provede jednou na uživatele a opakování vrátí uloženou odpověď; odmítnutá mutace se neukládá. Požadavky bez klíče (CLI) běží beze změny
 - **Cizí ID od klienta** (seznam, místo, skupina, blokující úkol) ověřuje služba proti `userId` dřív, než ho uloží; repozitáře filtrují podle `userId`
 - **„Dnes“ je vždy datum uživatele**, ne serveru (UTC): klient bere `useToday()`, server `localToday(timeZone)` z `task-notifications.ts`. `isFutureTask`/`getVisibleDate` mají `today` povinné
 - **Opakování** je řetězec (`DAILY:2`, `WEEKLY:1:1,3`, `MONTHLY`, `MONTHLY_LAST`, `YEARLY`); měsíční/roční může nést zapamatovaný den (`MONTHLY:1:31`), který doplňuje `TaskService` přes `withRecurrenceAnchor`. Kód nesmí porovnávat řetězec na shodu, vždy `parseRecurrence`
@@ -152,6 +153,7 @@ src/
 - `subscriptions`, `payment_requests`, `payment_credits` — Premium (zaplaceno do `current_period_end`), požadavky na platbu v Účtárně a kniha připsaných plateb; `bank_payments` je jen historie
 - `calendar_sync` — vazba úkolu na událost (CalDAV UID, Google event id)
 - `api_tokens`, `push_subscriptions`, `task_ai_analyses`, `ai_usage` — tokeny CLI, zařízení pro push, AI analýzy a měsíční limit
+- `idempotency_keys` — odpovědi na mutace s klíčem (uživatel + klíč), týden staré řádky maže `IdempotencyService` sám
 - `users.calendar_target_list_id`, `google_calendar_target_list_id`, `sharing_default_list_id` mají cizí klíč na `lists` s `ON DELETE SET NULL`
 
 ## Workflow pravidla

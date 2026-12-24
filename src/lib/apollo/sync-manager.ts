@@ -1,6 +1,7 @@
 import type { ApolloClient, DocumentNode } from "@apollo/client";
 import { gql } from "@apollo/client";
 import { classifySyncError } from "./errors";
+import { idempotencyContext } from "./idempotency";
 import { MutationQueue } from "./mutation-queue";
 
 export type SyncState = "idle" | "syncing" | "error";
@@ -146,13 +147,14 @@ export class SyncManager {
     operationName: string,
     documentStr: string,
     variables: Record<string, unknown>,
+    idempotencyKey?: string,
   ): Promise<void> {
     // Counted synchronously so that the next mutation queues behind this one
     this.pending++;
     this.notify();
 
     try {
-      await this.queue.enqueue({ operationName, variables, documentStr });
+      await this.queue.enqueue({ operationName, variables, documentStr, idempotencyKey });
     } catch (err) {
       console.error(`[SyncManager] Could not queue ${operationName}:`, err);
       this.pending = Math.max(0, this.pending - 1);
@@ -250,7 +252,11 @@ export class SyncManager {
         await client.mutate({
           mutation: document,
           variables: next.variables,
-          context: { [REPLAY_CONTEXT_KEY]: true },
+          // Same key on every attempt (the entry id for entries queued before keys existed)
+          context: {
+            [REPLAY_CONTEXT_KEY]: true,
+            ...idempotencyContext(next.idempotencyKey ?? next.id),
+          },
         });
       } catch (err) {
         if (cleared()) return;

@@ -32,6 +32,13 @@ describe("classifySyncError", () => {
     expect(classifySyncError(graphQLError("Task not found"))).toBe("application");
   });
 
+  it("keeps a mutation whose first attempt is still running on the server", () => {
+    const busy = new CombinedGraphQLErrors({
+      errors: [{ message: "busy", extensions: { code: "IDEMPOTENCY_IN_PROGRESS" } }],
+    });
+    expect(classifySyncError(busy)).toBe("transient");
+  });
+
   it("treats a rejected request (400) as an application error", () => {
     expect(classifySyncError(serverError(400))).toBe("application");
   });

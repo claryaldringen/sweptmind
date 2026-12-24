@@ -49,6 +49,8 @@ import { TaskSharingService } from "@/domain/services/task-sharing.service";
 import { ApiTokenService } from "@/domain/services/api-token.service";
 import { AccountService } from "@/domain/services/account.service";
 import { DrizzleApiTokenRepository } from "./persistence/drizzle-api-token.repository";
+import { IdempotencyService } from "@/domain/services/idempotency.service";
+import { DrizzleIdempotencyRepository } from "./persistence/drizzle-idempotency.repository";
 import { DrizzleTaskOwnershipRepository } from "./persistence/drizzle-task-ownership.repository";
 import * as googleCalendarClient from "./google-calendar/google-calendar-client";
 
@@ -72,6 +74,7 @@ const connectionInviteRepo = new DrizzleConnectionInviteRepository(db);
 const userConnectionRepo = new DrizzleUserConnectionRepository(db);
 const sharedTaskRepo = new DrizzleSharedTaskRepository(db);
 const apiTokenRepo = new DrizzleApiTokenRepository(db);
+const idempotencyRepo = new DrizzleIdempotencyRepository(db);
 const taskOwnershipRepo = new DrizzleTaskOwnershipRepository(db);
 const pushDispatcher = new PushDispatcher(pushSubRepo);
 const notificationSender = new PushNotificationSender(pushSubRepo, pushDispatcher, userRepo);
@@ -208,6 +211,7 @@ export const services = {
   ),
   taskSharing: taskSharingService,
   apiToken: new ApiTokenService(apiTokenRepo),
+  idempotency: new IdempotencyService(idempotencyRepo),
   account: new AccountService(
     userRepo,
     subscriptionRepo,

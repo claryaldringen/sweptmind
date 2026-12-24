@@ -8,12 +8,18 @@ export interface QueuedMutation {
   variables: Record<string, unknown>;
   documentStr: string;
   timestamp: number;
+  /**
+   * Sent with every attempt so the server executes the mutation once. Created when the
+   * mutation is first issued; entries queued by an older version do not have it.
+   */
+  idempotencyKey?: string;
 }
 
 interface EnqueueInput {
   operationName: string;
   variables: Record<string, unknown>;
   documentStr: string;
+  idempotencyKey?: string;
 }
 
 /**
@@ -39,9 +45,11 @@ export class MutationQueue {
   }
 
   async enqueue(input: EnqueueInput): Promise<QueuedMutation> {
+    const id = crypto.randomUUID();
     const entry: QueuedMutation = {
-      id: crypto.randomUUID(),
+      id,
       ...input,
+      idempotencyKey: input.idempotencyKey ?? id,
       timestamp: Date.now(),
     };
     await this.mutate((queue) => [...queue, entry]);
