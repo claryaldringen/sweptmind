@@ -48,13 +48,9 @@ test.describe("Reordering tasks", () => {
     expect(await visibleTaskTitles(page)).toEqual(expected);
   });
 
-  // FIXME (app bug, not fixed): the arrow keys of a keyboard drag are also handled by the
-  // task list navigation (TaskSelectionProvider, document keydown), which opens the detail
-  // panel of the neighbouring task on every press. The layout shifts under the drag and the
-  // drop is lost about one time in four – the list stays in "dragging" state and no
-  // ReorderTasks mutation is sent. Enable this test once the navigation ignores arrows
-  // while a drag is active.
-  test.fixme("keyboard reordering (Space, arrows, Space) persists after reload", async ({
+  // The task list navigation (TaskSelectionProvider) must ignore the arrows while a keyboard
+  // drag is active – otherwise it opens the neighbouring task and the drop gets lost.
+  test("keyboard reordering (Space, arrows, Space) persists after reload", async ({
     page,
     list,
   }) => {
@@ -74,10 +70,11 @@ test.describe("Reordering tasks", () => {
       .locator("> div");
     await handle.focus();
     const reordered = waitForMutation(page, "ReorderTasks");
-    await page.keyboard.press("Space");
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("Space");
+    // dnd-kit measures the list after every step; a person never presses faster than this
+    for (const key of ["Space", "ArrowDown", "ArrowDown", "Space"]) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(250);
+    }
     await reordered;
 
     const expected = [titles[1], titles[2], titles[0]];
