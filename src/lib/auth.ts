@@ -31,9 +31,12 @@ declare module "@auth/core/jwt" {
   }
 }
 
+// The e2e suite signs in from one address many times per run, against the dev server
+const isDevelopment = process.env.NODE_ENV === "development";
+
 /** Password guessing: attempts per address and per account (the latter only failed ones) */
-const LOGIN_IP_LIMIT = { maxRequests: 30, windowMs: 15 * 60 * 1000 };
-const LOGIN_EMAIL_LIMIT = { maxRequests: 10, windowMs: 15 * 60 * 1000 };
+const LOGIN_IP_LIMIT = { maxRequests: isDevelopment ? 1000 : 30, windowMs: 15 * 60 * 1000 };
+const LOGIN_EMAIL_LIMIT = { maxRequests: isDevelopment ? 1000 : 10, windowMs: 15 * 60 * 1000 };
 const MAX_PASSWORD_LENGTH = 128;
 
 /** The sign-in form shows "too many attempts" for this code instead of "wrong password". */

@@ -183,6 +183,8 @@ function TaskRow({
       <ContextMenuTrigger asChild>
         <div
           ref={rowRef}
+          data-testid="task-row"
+          data-task-id={task.id}
           className={cn(
             "group hover:bg-accent flex cursor-pointer items-center gap-3 rounded-md px-4 py-2.5 transition-all duration-500",
             isHighlighted && hasFocus && "bg-accent",

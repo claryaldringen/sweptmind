@@ -132,6 +132,7 @@ function StepRow({
           style={style}
           {...attributes}
           {...listeners}
+          data-testid="step-row"
           className={cn(
             "group -mx-1 flex min-w-0 items-center gap-2 rounded-md px-1",
             isDragging ? "cursor-grabbing" : "cursor-grab",
@@ -199,6 +200,7 @@ function StepRow({
           <Button
             variant="ghost"
             size="icon"
+            data-testid="step-delete"
             className="h-6 w-6 shrink-0 opacity-0 group-hover:opacity-100"
             onClick={() => onDeleteStep(step.id)}
           >
