@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTheme } from "next-themes";
 import { useSearchParams, useRouter } from "next/navigation";
 import { gql } from "@apollo/client";
@@ -57,6 +57,17 @@ function getElectronAPI(): ElectronAPI | null {
     return (window as unknown as { electronAPI: ElectronAPI }).electronAPI;
   }
   return null;
+}
+
+const noSubscribe = () => () => {};
+const getServerPlatform = (): ReturnType<typeof getPlatform> => "web";
+
+/** Known without asking anything: Electron has no push service, old browsers lack Web Push. */
+function isPushUnavailableHere(): boolean {
+  const platform = getPlatform();
+  if (platform === "electron") return true;
+  if (platform === "ios" || platform === "android") return false;
+  return !("serviceWorker" in navigator) || !("PushManager" in window);
 }
 
 const IMPORT_TASKS = gql`
@@ -285,13 +296,9 @@ export default function SettingsPage() {
   const [updateAiModel] = useMutation(UPDATE_AI_MODEL);
   const { data: aiModelsData } = useQuery<AiModelsData>(GET_AI_MODELS);
   const { data: aiUsageData, refetch: refetchAiUsage } = useQuery<AiUsageData>(GET_AI_USAGE);
-  const [aiEnabledState, setAiEnabledState] = useState(true);
-
-  useEffect(() => {
-    if (meData?.me) {
-      setAiEnabledState(meData.me.aiEnabled ?? true);
-    }
-  }, [meData]);
+  // The switch shows the user's choice right away; until they touch it, the saved value
+  const [aiEnabledOverride, setAiEnabledOverride] = useState<boolean | null>(null);
+  const aiEnabledState = aiEnabledOverride ?? meData?.me?.aiEnabled ?? true;
 
   // Calendar state
   const [calendarToken, setCalendarToken] = useState<string | null>(null);
@@ -354,14 +361,16 @@ export default function SettingsPage() {
   }, [searchParams, router, refetchGcalEnabled]);
 
   // Platform detection
-  const [platform, setPlatform] = useState<ReturnType<typeof getPlatform>>("web");
+  const platform = useSyncExternalStore(noSubscribe, getPlatform, getServerPlatform);
   // Store rules: no purchases outside Google Play / App Store in the native apps
   const isNativeApp = platform === "android" || platform === "ios";
-  useEffect(() => setPlatform(getPlatform()), []);
 
   // Push notification state
   const [pushEnabled, setPushEnabled] = useState(false);
-  const [pushSupported, setPushSupported] = useState(true);
+  const pushUnavailableHere = useSyncExternalStore(noSubscribe, isPushUnavailableHere, () => false);
+  // Native app: false once the build turns out to have no Firebase config
+  const [nativePushSupported, setPushSupported] = useState(true);
+  const pushSupported = !pushUnavailableHere && nativePushSupported;
   const [pushLoading, setPushLoading] = useState(false);
   const [pushError, setPushError] = useState<string | null>(null);
   const [notifyDueDate, setNotifyDueDate] = useState(true);
@@ -373,11 +382,8 @@ export default function SettingsPage() {
   useEffect(() => {
     const platform = getPlatform();
 
-    // Electron doesn't support Web Push (no push service available)
-    if (platform === "electron") {
-      setPushSupported(false);
-      return;
-    }
+    // Electron doesn't support Web Push (no push service available) — see isPushUnavailableHere
+    if (platform === "electron") return;
 
     if (platform === "ios" || platform === "android") {
       const push = getPushAdapter();
@@ -408,10 +414,7 @@ export default function SettingsPage() {
       return;
     }
 
-    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-      setPushSupported(false);
-      return;
-    }
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
     navigator.serviceWorker.ready.then((reg) => {
       reg.pushManager.getSubscription().then((sub) => {
         setPushEnabled(!!sub);
@@ -1114,6 +1117,8 @@ export default function SettingsPage() {
                 variant="outline"
                 size="sm"
                 onClick={() => {
+                  // Route handler that redirects to Google's consent screen, not a page
+                  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
                   window.location.href = "/api/google-calendar/connect";
                 }}
               >
@@ -1198,7 +1203,7 @@ export default function SettingsPage() {
               <Switch
                 checked={aiEnabledState}
                 onCheckedChange={async (checked) => {
-                  setAiEnabledState(checked);
+                  setAiEnabledOverride(checked);
                   await updateAiEnabled({
                     variables: { enabled: checked },
                     refetchQueries: ["GetMeForPremium"],
@@ -1257,8 +1262,7 @@ export default function SettingsPage() {
 
         <div className="text-muted-foreground border-t pt-4 text-xs md:col-span-2">
           <p>
-            SweptMind &middot; {getPlatform()} &middot; Build{" "}
-            {process.env.NEXT_PUBLIC_BUILD_ID ?? "dev"}
+            SweptMind &middot; {platform} &middot; Build {process.env.NEXT_PUBLIC_BUILD_ID ?? "dev"}
             {process.env.NEXT_PUBLIC_BUILD_TIME &&
               ` (${new Date(process.env.NEXT_PUBLIC_BUILD_TIME).toLocaleString()})`}
           </p>

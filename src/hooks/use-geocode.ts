@@ -146,6 +146,10 @@ async function nominatimLookup(osmIds: string[], locale: string): Promise<Map<st
 }
 
 export function useGeocode(options?: UseGeocodeOptions): UseGeocodeReturn {
+  // Callers pass a new object on every render — depend on the values, not on the object
+  const userLatitude = options?.userLatitude;
+  const userLongitude = options?.userLongitude;
+  const localeOption = options?.locale;
   const [results, setResults] = useState<GeocodingResult[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const lastRequestRef = useRef(0);
@@ -169,10 +173,10 @@ export function useGeocode(options?: UseGeocodeOptions): UseGeocodeReturn {
       setIsLoading(true);
       try {
         const ipInfo = await getIpInfo();
-        const lat = options?.userLatitude ?? ipInfo?.latitude ?? null;
-        const lon = options?.userLongitude ?? ipInfo?.longitude ?? null;
+        const lat = userLatitude ?? ipInfo?.latitude ?? null;
+        const lon = userLongitude ?? ipInfo?.longitude ?? null;
         const userCountry = ipInfo?.countryCode ?? null;
-        const locale = options?.locale ?? "en";
+        const locale = localeOption ?? "en";
 
         // Step 1: Photon search with proximity bias
         const photonUrl = new URL(PHOTON_URL);
@@ -243,7 +247,7 @@ export function useGeocode(options?: UseGeocodeOptions): UseGeocodeReturn {
         setIsLoading(false);
       }
     },
-    [options?.userLatitude, options?.userLongitude, options?.locale],
+    [userLatitude, userLongitude, localeOption],
   );
 
   const search = useCallback(
@@ -260,7 +264,7 @@ export function useGeocode(options?: UseGeocodeOptions): UseGeocodeReturn {
 
   const reverseGeocode = useCallback(
     async (lat: number, lon: number): Promise<GeocodingResult | null> => {
-      const locale = options?.locale ?? "en";
+      const locale = localeOption ?? "en";
       try {
         const res = await fetch(
           `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json&accept-language=${locale}`,
@@ -281,7 +285,7 @@ export function useGeocode(options?: UseGeocodeOptions): UseGeocodeReturn {
         return null;
       }
     },
-    [options?.locale],
+    [localeOption],
   );
 
   return { results, isLoading, search, clear, reverseGeocode };

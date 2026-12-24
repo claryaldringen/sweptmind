@@ -387,14 +387,21 @@ function StepLocation({
   const { t, locale } = useTranslations();
   const geocode = useGeocode({ locale });
   const [search, setSearch] = useState("");
-  const [geoLoading, setGeoLoading] = useState(false);
+  // Starts as loading exactly when the effect below asks for the position (this step is
+  // never server-rendered, so reading navigator here is safe)
+  const [geoLoading, setGeoLoading] = useState(
+    () =>
+      !!preSelectCurrent &&
+      !location &&
+      typeof navigator !== "undefined" &&
+      "geolocation" in navigator,
+  );
 
   // Pre-select current location for home — reverse geocode to get place name
   useEffect(() => {
     if (!preSelectCurrent || location) return;
     if (!("geolocation" in navigator)) return;
 
-    setGeoLoading(true);
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         const { latitude, longitude } = pos.coords;

@@ -41,6 +41,9 @@ export function OAuthButtons({ callbackUrl }: { callbackUrl?: string }) {
       const result = await signIn("native-code", { code, verifier, redirect: false });
       if (result?.ok && !result.error) {
         clearVerifier();
+        // Full load on purpose: the session cookie is new, so the server layout and the
+        // session/Apollo providers have to start over with it
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
         window.location.href = AFTER_SIGN_IN;
       } else {
         toast.error(t("nativeLogin.failed"));
