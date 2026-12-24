@@ -23,14 +23,17 @@ export async function closeSystemBrowser(): Promise<void> {
 }
 
 /**
- * Calls `handler` with links that open the app (custom scheme), including the one it was
- * launched with when the OS had to restart it. Returns an unsubscribe function.
+ * Calls `handler` with links that open the app (custom scheme or an App Link), including the
+ * one it was launched with when the OS had to start it — that one comes with `launch` true
+ * and is reported again on every subscription. Returns an unsubscribe function.
  */
-export async function onAppUrlOpen(handler: (url: string) => void): Promise<() => void> {
+export async function onAppUrlOpen(
+  handler: (url: string, launch: boolean) => void,
+): Promise<() => void> {
   const { App } = await import("@capacitor/app");
   const launch = await App.getLaunchUrl().catch(() => undefined);
-  if (launch?.url) handler(launch.url);
-  const listener = await App.addListener("appUrlOpen", (event) => handler(event.url));
+  if (launch?.url) handler(launch.url, true);
+  const listener = await App.addListener("appUrlOpen", (event) => handler(event.url, false));
   return () => {
     listener.remove();
   };
