@@ -46,7 +46,7 @@
     "drizzle-orm": "^0.45.4",
     "firebase-admin": "^14.7.0",
     "graphql": "^16.13.0",
-    "graphql-yoga": "^5.18.0",
+    "graphql-yoga": "^6.2.1",
     "idb-keyval": "^6.2.2",
     "lucide-react": "^0.576.0",
     "next": "16.5.3",

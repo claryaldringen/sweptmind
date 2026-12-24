@@ -1,5 +1,6 @@
 import { getOperationAST, type ExecutionResult } from "graphql";
-import { createGraphQLError, type Plugin } from "graphql-yoga";
+import type { Plugin } from "graphql-yoga";
+import { createGraphQLError } from "./graphql-error";
 import {
   IDEMPOTENCY_IN_PROGRESS_CODE,
   IDEMPOTENCY_KEY_HEADER,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GraphQLError } from "graphql";
-import { createGraphQLError, createSchema, createYoga } from "graphql-yoga";
+import { createSchema, createYoga } from "graphql-yoga";
+import { createGraphQLError } from "../graphql-error";
 import { z } from "zod";
 import { DomainError, invalid, notFound } from "@/domain/errors";
 import { maskError } from "../mask-error";
