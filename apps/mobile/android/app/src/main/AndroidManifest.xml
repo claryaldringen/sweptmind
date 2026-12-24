@@ -38,6 +38,38 @@
                 <data android:scheme="com.sweptmind.app" android:host="auth" />
             </intent-filter>
 
+            <!--
+                App Links: https://sweptmind.com links to the signed-in part of the app and to
+                invitations open here (verified through /.well-known/assetlinks.json). Landing,
+                legal and sign-in pages, /api and /native-login stay in the browser. Same list as
+                APP_LINK_SEGMENTS in src/lib/app-links.ts, which also takes the WebView to the link.
+            -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="sweptmind.com" />
+                <data android:path="/context" />
+                <data android:pathPrefix="/context/" />
+                <data android:path="/invite" />
+                <data android:pathPrefix="/invite/" />
+                <data android:path="/lists" />
+                <data android:pathPrefix="/lists/" />
+                <data android:path="/nearby" />
+                <data android:pathPrefix="/nearby/" />
+                <data android:path="/planned" />
+                <data android:pathPrefix="/planned/" />
+                <data android:path="/search" />
+                <data android:pathPrefix="/search/" />
+                <data android:path="/settings" />
+                <data android:pathPrefix="/settings/" />
+                <data android:path="/tags" />
+                <data android:pathPrefix="/tags/" />
+                <data android:path="/tasks" />
+                <data android:pathPrefix="/tasks/" />
+            </intent-filter>
+
         </activity>
 
         <!-- FCM: icon and channel for notifications delivered while the app is in background -->
@@ -62,4 +94,9 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!--
+        Phone numbers for "call somebody" tasks (ContactLookupPlugin). Read-only, asked for
+        only after the user taps "find the number in contacts"; nothing is sent to the server.
+    -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
 </manifest>

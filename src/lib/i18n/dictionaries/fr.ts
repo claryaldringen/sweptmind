@@ -583,6 +583,10 @@ export const fr: Dictionary = {
     aiCallIntent: "Vous voulez peut-être appeler",
     aiCallIntentReason: "Raison :",
     aiCallIntentNoContacts: "Ouvrez les contacts de votre téléphone",
+    aiCallIntentFindNumber: "Trouver le numéro dans les contacts",
+    aiCallIntentContactsHint:
+      "SweptMind consulte les contacts de votre téléphone uniquement pour trouver le numéro. Vos contacts restent sur le téléphone : rien n'est envoyé.",
+    aiCallIntentNoMatch: "Personne de ce nom dans vos contacts",
     aiCallIntentCall: "Appeler",
     aiShoppingTitle: "Répartition de la liste de courses",
     aiShoppingApplyAll: "Tout déplacer",

@@ -10,6 +10,7 @@ import { LocaleProvider } from "@/components/providers/locale-provider";
 import { getRequestLocale } from "@/lib/i18n/server";
 import { dictionaries } from "@/lib/i18n/dictionaries";
 import { SwProvider } from "@/components/providers/sw-provider";
+import { NativeAppLinks } from "@/components/providers/native-app-links";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -87,6 +88,7 @@ export default async function RootLayout({
                   <Toaster />
                   <DomainErrorToaster />
                   <SwProvider />
+                  <NativeAppLinks />
                 </TooltipProvider>
               </LocaleProvider>
             </ApolloProvider>

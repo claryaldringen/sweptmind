@@ -578,6 +578,10 @@ export const de: Dictionary = {
     aiCallIntent: "Vielleicht möchtest du anrufen",
     aiCallIntentReason: "Grund:",
     aiCallIntentNoContacts: "Öffne die Kontakte auf deinem Handy",
+    aiCallIntentFindNumber: "Nummer in den Kontakten suchen",
+    aiCallIntentContactsHint:
+      "SweptMind schaut nur in die Kontakte deines Handys, um die Nummer zu finden. Die Kontakte bleiben auf dem Handy – nichts wird gesendet.",
+    aiCallIntentNoMatch: "Niemand mit diesem Namen in deinen Kontakten",
     aiCallIntentCall: "Anrufen",
     aiShoppingTitle: "Einkaufsliste aufteilen",
     aiShoppingApplyAll: "Alle verschieben",
