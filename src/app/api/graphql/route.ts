@@ -53,6 +53,9 @@ const yoga = createYoga<ServerContext>({
   logging: process.env.NODE_ENV === "development" ? "debug" : "info",
 });
 
+// The e2e suite drives several browsers as one user, far above what one person does
+const GRAPHQL_REQUESTS_PER_MINUTE = process.env.NODE_ENV === "production" ? 100 : 2000;
+
 function resolveAuth(request: Request): Promise<RequestAuth> {
   return resolveRequestAuth(request.headers, {
     resolveApiToken: (rawToken) => services.apiToken.resolveToken(rawToken),
@@ -64,7 +67,7 @@ async function handle(request: NextRequest) {
   // Who is asking is resolved once and reused for the rate limit and the GraphQL context
   const requestAuth = await resolveAuth(request);
   const key = requestAuth.userId ? `user:${requestAuth.userId}` : undefined;
-  const limited = rateLimit(request, { maxRequests: 100, key });
+  const limited = rateLimit(request, { maxRequests: GRAPHQL_REQUESTS_PER_MINUTE, key });
   if (limited) return limited;
 
   return yoga.handleRequest(request, {
