@@ -1,7 +1,0 @@
-mutation DeleteAttachment($id: String!) {
-  deleteAttachment(id: $id)
-}
-
-query AttachmentDownloadUrl($id: String!) {
-  attachmentDownloadUrl(id: $id)
-}

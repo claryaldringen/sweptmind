@@ -21,19 +21,19 @@ Komunikuj se mnou vždy v češtině a tykej mi, jako kdybych byl tvůj kolega. 
 ## Příkazy
 
 ```bash
-yarn dev                  # Spustit dev server (Turbopack)
+yarn dev                  # Spustit dev server (Turbopack) na http://localhost:3006
 yarn build                # Produkční build
 yarn lint                 # ESLint kontrola
 yarn format:check         # Prettier kontrola formátování
 yarn typecheck            # TypeScript kontrola typů
 yarn test                 # Spustit testy (Vitest)
+yarn test:e2e             # Playwright testy z e2e/ (samy si spustí yarn dev na portu 3006)
 yarn check                # Spustit vše: lint + format + typecheck + test
 yarn db:push              # Pushnutí Drizzle schématu do DB
 yarn db:generate          # Generování SQL migrací
 yarn db:seed              # Seedování testovacích dat (tsx scripts/seed.ts)
 yarn db:studio            # Drizzle Studio GUI
-yarn codegen              # Generování GraphQL TypeScript typů
-docker compose up -d      # Spustit lokální PostgreSQL
+docker compose up -d      # Spustit lokální PostgreSQL (127.0.0.1:5432, DB sweptmind)
 
 # Mobile (Capacitor)
 cd apps/mobile && npx cap sync android    # Sync web → Android
@@ -74,48 +74,63 @@ apps/
 │   ├── src/main.ts        # Main process
 │   └── src/preload.ts     # electronAPI marker
 packages/
-└── native-bridge/         # Port/adapter pattern pro nativní funkce
-    ├── src/ports/          # PushPort, LocationPort interfaces
-    ├── src/adapters/web/   # Web Push, Geolocation API
-    └── src/adapters/capacitor/  # FCM/APNs, Background Geolocation
+├── native-bridge/         # Port/adapter pattern pro nativní funkce
+│   ├── src/ports/          # PushPort, LocationPort, ContactsPort interfaces
+│   ├── src/adapters/web/   # Web Push, Geolocation API
+│   └── src/adapters/capacitor/  # FCM/APNs, Background Geolocation
+├── capacitor-geofence/    # Capacitor plugin pro geofence (android/, ios/, src/)
+└── cli/                   # npm balíček sweptmind-cli (příkaz `sm` + MCP server), mluví s GraphQL API přes API token
 src/
+├── proxy.ts               # Next.js proxy (dřív middleware) – pouští jen přihlášené do cest z (app)
 ├── app/
-│   ├── (auth)/           # Přihlášení, Registrace stránky
-│   ├── (app)/            # Autentizované cesty (Plánované, Seznamy, Nastavení)
+│   ├── (auth)/           # Přihlášení, Registrace, zapomenuté heslo
+│   ├── (app)/            # Autentizované cesty (tasks, planned, lists, tags, nearby, context, search, settings)
+│   ├── gtd/, privacy/, terms/, delete-account/   # Veřejné stránky
+│   ├── invite/, onboarding/, native-login/, cli/  # Pozvánka, úvodní průvodce, přihlášení z aplikace a z CLI
 │   └── api/
-│       ├── auth/         # Auth.js route handler
-│       └── graphql/      # GraphQL Yoga endpoint
+│       ├── auth/         # Auth.js route handler + zapomenuté heslo
+│       ├── graphql/      # GraphQL Yoga endpoint
+│       └── …             # payments, stripe, upload, attachments, push, cron, caldav, calendar, google-calendar, location, cli, app-downloads, health, version
 ├── domain/                # Čistý TypeScript — žádné framework importy
-│   ├── entities/          # Task, Step, List, ListGroup, User + DTO typy
+│   ├── entities/          # Task, List, User, Subscription, PaymentRequest, … + DTO typy
 │   ├── repositories/      # Port interfaces (ITaskRepository, IListRepository, ...)
+│   ├── ports/             # Rozhraní vnějších služeb (úložiště souborů, LLM, push, Google Calendar, platby)
+│   ├── config/            # ai-models.ts
 │   └── services/          # Use cases — veškerá business logika
 ├── infrastructure/
 │   ├── persistence/       # Drizzle implementace repository
+│   ├── blob/, llm/, notification/, payment/, google-calendar/, recurrence/  # Implementace portů a joby
 │   └── container.ts       # Composition root: repos → services
 ├── server/
 │   ├── db/
 │   │   ├── index.ts       # Drizzle klient (node-postgres)
-│   │   └── schema/        # auth.ts, lists.ts, tasks.ts, relations.ts
+│   │   └── schema/        # Tabulky po oblastech (auth.ts, lists.ts, tasks.ts, …), relations.ts, index.ts
+│   ├── caldav/            # CalDAV server (handler, iCal převod, XML)
 │   └── graphql/
 │       ├── builder.ts     # Pothos SchemaBuilder (scope-auth plugin)
 │       ├── schema.ts      # Finální sestavení schématu
 │       ├── context.ts     # GraphQL kontext (services + userId)
-│       └── types/         # refs.ts, user.ts, task.ts, step.ts, list.ts, list-group.ts, register.ts
+│       ├── request-auth.ts, query-limits.ts, dataloaders.ts
+│       └── types/         # refs.ts + jeden soubor na oblast (task.ts, list.ts, sharing.ts, subscription.ts, …)
 ├── lib/
 │   ├── auth.ts            # Auth.js v5 konfigurace
-│   ├── apollo/            # Apollo Client nastavení (client.ts, rsc-client.ts, provider.tsx)
-│   ├── i18n/              # Lokalizace (cs/en/de/it/fr/es slovníky, typy, provider)
+│   ├── apollo/            # Apollo Client (client.ts, provider.tsx, offline fronta, persistence cache)
+│   ├── i18n/              # Lokalizace (cs/en/de/it/fr/es slovníky, typy, server.ts)
 │   ├── utils.ts           # cn() helper
 │   └── validators.ts      # Zod schémata
 ├── components/
 │   ├── ui/                # shadcn/ui primitivy
-│   ├── layout/            # sidebar, user-menu
+│   ├── layout/            # app-shell, sidebar, user-menu, web-only
 │   ├── tasks/             # task-list, task-item, task-input, task-detail-panel, sortable-*
 │   ├── lists/             # create-list-dialog
 │   ├── auth/              # login-form, register-form, oauth-buttons
-│   └── providers/         # apollo, session, theme providers
-├── graphql/               # Klientské .graphql operace (queries/, mutations/)
-└── hooks/                 # use-keyboard-shortcuts, use-locale, use-task-count-mode
+│   ├── settings/          # Sekce Nastavení (premium, API tokeny, sdílení, smazání účtu, …)
+│   ├── donate/            # Dialog a panel pro dary
+│   └── providers/         # app-data, session, theme, locale, výběr úkolů, DnD (Apollo provider je v lib/apollo)
+├── graphql/shared/        # GraphQL operace sdílené mezi komponentami (ostatní jsou `gql` přímo v komponentách; codegen se nepoužívá)
+└── hooks/                 # use-keyboard-shortcuts, use-locale, use-today, use-is-native-app, …
+e2e/                       # Playwright testy
+scripts/                   # seed.ts, seed-gtd.ts, generování ikon
 ```
 
 ## Klíčová architektonická rozhodnutí
@@ -201,4 +216,4 @@ src/
 
 ## Prostředí
 
-Vyžaduje `.env.local` s: `DATABASE_URL`, `AUTH_SECRET`, `AUTH_URL`, `AUTH_GOOGLE_ID/SECRET`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `CRON_SECRET` (bez něj cron endpointy vracejí 401), `FIREBASE_SERVICE_ACCOUNT` (JSON string Firebase service account pro FCM/APNs push; na serveru na jednom řádku v jednoduchých uvozovkách s `\n` v klíči – `ecosystem.config.cjs` čte `.env.local` po řádcích a víceřádkovou hodnotu usekne), `UCTARNA_URL` (adresa Účtárny, https), `UCTARNA_API_KEY` (klíč aplikace z `npm run apikey -- add sweptmind …`), `UCTARNA_WEBHOOK_SECRET` (tajemství webhooku; bez těchto tří se nákup Premium ani dary nenabízejí a nic nespadne, bez tajemství se platba pozná jen tlačítkem „Už jsem zaplatil/a“), `STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET` (jen pro dobíhající předplatná ve Stripe – webhook `/api/stripe/webhook` a zákaznický portál), `UPLOADS_PATH` (cesta k úložišti příloh, default `/opt/sweptmind-uploads`), `LLM_PROVIDER` (`ollama` nebo `openai`, default `ollama`), `OLLAMA_BASE_URL` (default `http://localhost:11434`), `OLLAMA_MODEL` (default `llama3.1`), `LLM_API_KEY` (API klíč pro cloud LLM), `LLM_BASE_URL` (default `https://api.openai.com/v1`, OpenAI-compatible endpoint), `LLM_MODEL` (default `gpt-4o-mini`)
+Vyžaduje `.env.local` s: `DATABASE_URL`, `AUTH_SECRET`, `AUTH_URL`, `AUTH_GOOGLE_ID/SECRET`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `CRON_SECRET` (bez něj cron endpointy vracejí 401), `FIREBASE_SERVICE_ACCOUNT` (JSON string Firebase service account pro FCM/APNs push; na serveru na jednom řádku v jednoduchých uvozovkách s `\n` v klíči – `ecosystem.config.cjs` čte `.env.local` po řádcích a víceřádkovou hodnotu usekne), `UCTARNA_URL` (adresa Účtárny, https), `UCTARNA_API_KEY` (klíč aplikace z `npm run apikey -- add sweptmind …`), `UCTARNA_WEBHOOK_SECRET` (tajemství webhooku; bez těchto tří se nákup Premium ani dary nenabízejí a nic nespadne, bez tajemství se platba pozná jen tlačítkem „Už jsem zaplatil/a“), `STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET` (jen pro dobíhající předplatná ve Stripe – webhook `/api/stripe/webhook` a zákaznický portál), `UPLOADS_PATH` (cesta k úložišti příloh, default `/opt/sweptmind-uploads`), `LLM_API_KEY` (API klíč pro LLM), `LLM_BASE_URL` (default `https://api.openai.com/v1`, OpenAI-compatible endpoint), `LLM_MODEL` (default `gpt-4o-mini`). AI vždy volá OpenAI-compatible endpoint (`container.ts`) – `LLM_PROVIDER` se nikde nečte a `OllamaProvider` (`OLLAMA_BASE_URL`, `OLLAMA_MODEL`) není zapojený. Lokálně je `AUTH_URL` `http://localhost:3006` (port dev serveru).

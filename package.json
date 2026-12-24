@@ -21,8 +21,6 @@
     "db:migrate": "drizzle-kit migrate",
     "db:studio": "drizzle-kit studio",
     "db:seed": "tsx scripts/seed.ts",
-    "codegen": "graphql-codegen --config codegen.ts",
-    "codegen:watch": "graphql-codegen --config codegen.ts --watch",
     "test:e2e": "playwright test"
   },
   "dependencies": {
@@ -70,9 +68,6 @@
   },
   "devDependencies": {
     "@capacitor-community/contacts": "^7.1.0",
-    "@graphql-codegen/cli": "^6.1.2",
-    "@graphql-codegen/typescript": "^5.0.8",
-    "@graphql-codegen/typescript-operations": "^5.0.8",
     "@playwright/test": "^1.58.2",
     "@serwist/turbopack": "^9.5.6",
     "@sweptmind/capacitor-geofence": "workspace:*",
