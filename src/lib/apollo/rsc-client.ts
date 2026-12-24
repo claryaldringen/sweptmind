@@ -9,7 +9,7 @@ export const { getClient } = registerApolloClient(() => {
   return new ApolloClient({
     cache: new InMemoryCache(),
     link: new HttpLink({
-      uri: `${process.env.AUTH_URL || "http://localhost:3000"}/api/graphql`,
+      uri: `${process.env.AUTH_URL || "http://localhost:3006"}/api/graphql`,
     }),
   });
 });

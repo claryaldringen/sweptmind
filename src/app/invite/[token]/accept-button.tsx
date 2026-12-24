@@ -5,16 +5,20 @@ import { useRouter } from "next/navigation";
 import { gql } from "@apollo/client";
 import { useMutation } from "@apollo/client/react";
 import { Button } from "@/components/ui/button";
-import type {
-  AcceptConnectionInviteMutation,
-  AcceptConnectionInviteMutationVariables,
-} from "@/__generated__/graphql";
 
 const ACCEPT_CONNECTION_INVITE = gql`
   mutation AcceptConnectionInvite($token: String!) {
     acceptConnectionInvite(token: $token)
   }
 `;
+
+interface AcceptConnectionInviteMutation {
+  acceptConnectionInvite: boolean | null;
+}
+
+interface AcceptConnectionInviteMutationVariables {
+  token: string;
+}
 
 interface AcceptButtonProps {
   token: string;
