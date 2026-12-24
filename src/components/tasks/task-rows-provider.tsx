@@ -24,6 +24,7 @@ import { useTaskSelectionOptional } from "@/components/providers/task-selection-
 import {
   useAppData,
   GET_APP_DATA,
+  APP_TASK_FIELDS,
   type GetAppDataResult,
 } from "@/components/providers/app-data-provider";
 import {
@@ -31,6 +32,7 @@ import {
   DELETE_TASK,
   DELETE_TASKS,
 } from "@/graphql/shared/task-mutations";
+import { ensureInActiveTasks } from "@/lib/apollo/optimistic-fields";
 import { DeleteTaskDialog, useBulkDeleteWithCalendarChoice } from "./delete-task-dialog";
 import {
   createTaskRowStore,
@@ -107,6 +109,8 @@ const NEW_LIST_FRAGMENT = gql`
     deviceContext
   }
 `;
+
+const ACTIVE_TASK_FRAGMENT = { fragment: APP_TASK_FIELDS, fragmentName: "AppTaskFields" };
 
 interface ToggleCompletedData {
   toggleTaskCompleted: {
@@ -234,6 +238,8 @@ export function TaskRowsProvider({ children }: { children: ReactNode }) {
     update(cache, { data }) {
       if (!data?.toggleTaskCompleted) return;
       const { id: completedId, isCompleted } = data.toggleTaskCompleted;
+      // Un-completed from a page of completed tasks: back among the active ones
+      if (!isCompleted) ensureInActiveTasks(cache, completedId, ACTIVE_TASK_FRAGMENT);
       // Update blockedByTaskIsCompleted on all tasks that depend on this one
       cache.modify({
         fields: {
@@ -439,6 +445,9 @@ export function TaskRowsProvider({ children }: { children: ReactNode }) {
           isCompleted: () => isCompleted,
           completedAt: () => (isCompleted ? new Date().toISOString() : null),
         });
+        if (!isCompleted) {
+          for (const id of taskIds) ensureInActiveTasks(cache, id, ACTIVE_TASK_FRAGMENT);
+        }
         selectionRef.current?.clear();
       },
 

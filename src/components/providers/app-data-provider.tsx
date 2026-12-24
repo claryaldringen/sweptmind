@@ -396,7 +396,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   // While offline changes wait to be sent, a refetch would paint the server state
   // without them. The replay ends with its own refetch of all active queries.
-  const { pendingCount } = useSyncState();
+  const { pendingCount, syncState } = useSyncState();
   const hasPendingChanges = pendingCount > 0;
 
   /** Refetches phase 1, then drops cache entities of tasks that left the active set. */
@@ -486,6 +486,20 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       // Offline – keep what is loaded
     });
   }, [refreshAppData, loadCompletedTasks]);
+
+  // The replay of offline changes ends with a refetch of the active set, which no longer
+  // has the tasks completed offline. Reload the completed pages too, or those tasks would
+  // be in neither and vanish from "Completed" until the next reload.
+  const previousSyncState = useRef(syncState);
+  useEffect(() => {
+    const replayFinished = previousSyncState.current === "syncing" && syncState === "idle";
+    previousSyncState.current = syncState;
+    if (!replayFinished || !completedLoaded) return;
+    const loadedCount = Math.max(COMPLETED_PAGE_SIZE, completedCountRef.current);
+    loadCompletedTasks(0, loadedCount, true).catch(() => {
+      // Offline again – keep what is loaded
+    });
+  }, [syncState, completedLoaded, loadCompletedTasks]);
 
   // Refetch when user returns to the tab (replaces cache-and-network background fetches),
   // throttled: switching tabs back and forth must not reload everything each time

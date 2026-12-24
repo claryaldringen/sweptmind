@@ -4,8 +4,14 @@ import { UserRef } from "./refs";
 import { registerInputSchema } from "@/lib/graphql-validators";
 import { checkRateLimit } from "@/lib/rate-limit";
 
-/** New accounts per IP address — on top of the per-request limit of the endpoint */
-const REGISTER_LIMIT = { maxRequests: 5, windowMs: 60 * 60 * 1000 };
+/**
+ * New accounts per IP address — on top of the per-request limit of the endpoint.
+ * The e2e suite registers an account on every run, against the dev server.
+ */
+const REGISTER_LIMIT = {
+  maxRequests: process.env.NODE_ENV === "development" ? 1000 : 5,
+  windowMs: 60 * 60 * 1000,
+};
 
 const RegisterInput = builder.inputType("RegisterInput", {
   fields: (t) => ({

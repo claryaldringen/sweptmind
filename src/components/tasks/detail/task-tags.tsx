@@ -80,11 +80,13 @@ export function TaskTags({
           return (
             <Badge
               key={tag.id}
+              data-testid="task-tag"
               variant="secondary"
               className={cn("gap-1 pr-1", colors.bg, colors.text)}
             >
               {tag.name}
               <button
+                data-testid="task-tag-remove"
                 onClick={() => onRemoveTag(tag.id)}
                 className="rounded-full p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
               >
