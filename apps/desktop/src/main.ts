@@ -1,7 +1,8 @@
 import { app, BrowserWindow, ipcMain, Menu, shell } from "electron";
-import { exec } from "child_process";
+import { execFile } from "child_process";
 import * as path from "path";
 import { BUILD_HASH, BUILD_TIME } from "./build-info";
+import { checkForUpdates, scheduleUpdateChecks, updateMenuLabel } from "./updater";
 
 const APP_URL = "https://sweptmind.com";
 const APP_ORIGIN = new URL(APP_URL).origin;
@@ -64,6 +65,10 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // Electron's defaults, spelled out so that nobody turns them off by accident
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      webviewTag: false,
     },
   });
 
@@ -117,6 +122,8 @@ function createWindow() {
   session.setPermissionCheckHandler((_webContents, _permission, requestingOrigin) =>
     isAppUrl(requestingOrigin),
   );
+  // The app uses no USB, HID, serial or Bluetooth devices
+  session.setDevicePermissionHandler(() => false);
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     openExternally(url);
@@ -139,6 +146,18 @@ app.on("activate", () => {
   }
 });
 
+// Whatever web contents appear besides the main window (there should be none) can't embed
+// a <webview> or open windows of their own
+app.on("web-contents-created", (_event, contents) => {
+  contents.on("will-attach-webview", (event) => event.preventDefault());
+  if (contents !== mainWindow?.webContents) {
+    contents.setWindowOpenHandler(({ url }) => {
+      openExternally(url);
+      return { action: "deny" };
+    });
+  }
+});
+
 app.on("before-quit", () => {
   isQuitting = true;
 });
@@ -157,15 +176,13 @@ app.whenReady().then(() => {
   // IPC: open macOS System Settings panes
   ipcMain.handle("open-notification-settings", (event) => {
     if (!isAppUrl(event.senderFrame?.url ?? "")) return;
-    exec(
-      'open "x-apple.systempreferences:com.apple.preference.notifications"',
-    );
+    execFile("open", ["x-apple.systempreferences:com.apple.preference.notifications"]);
   });
   ipcMain.handle("open-location-settings", (event) => {
     if (!isAppUrl(event.senderFrame?.url ?? "")) return;
-    exec(
-      'open "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices"',
-    );
+    execFile("open", [
+      "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices",
+    ]);
   });
 
   createWindow();
@@ -175,6 +192,10 @@ app.whenReady().then(() => {
       label: app.name,
       submenu: [
         { role: "about" },
+        {
+          label: updateMenuLabel(),
+          click: () => void checkForUpdates(() => mainWindow, { manual: true }),
+        },
         { type: "separator" },
         {
           label: "Settings…",
@@ -226,6 +247,8 @@ app.whenReady().then(() => {
   ];
 
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+
+  scheduleUpdateChecks(() => mainWindow);
 });
 
 app.on("window-all-closed", () => {

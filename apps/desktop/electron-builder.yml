@@ -4,6 +4,9 @@ npmRebuild: false
 files:
   - "dist/**/*"
   - "package.json"
+  # The app has no runtime dependencies. Without this electron-builder 26 finds none in
+  # this workspace, falls back to the repo root and packs the web app's node_modules.
+  - "!**/node_modules/**"
 mac:
   category: public.app-category.productivity
   target:
