@@ -1,7 +1,15 @@
 import type { SharedTask } from "../entities/shared-task";
 
 export interface ISharedTaskRepository {
-  create(connectionId: string, sourceTaskId: string, targetTaskId: string): Promise<SharedTask>;
+  /**
+   * Returns null when the task is already shared with that connection (unique
+   * source task + connection) – nothing is inserted in that case.
+   */
+  create(
+    connectionId: string,
+    sourceTaskId: string,
+    targetTaskId: string,
+  ): Promise<SharedTask | null>;
   findById(id: string): Promise<SharedTask | undefined>;
   findBySourceTask(taskId: string): Promise<SharedTask[]>;
   findBySourceTaskAndConnection(

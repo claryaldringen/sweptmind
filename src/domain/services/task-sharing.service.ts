@@ -46,6 +46,13 @@ export class TaskSharingService {
     });
 
     const shared = await this.sharedTaskRepo.create(connection.id, taskId, targetTask.id);
+    if (!shared) {
+      // A concurrent request shared the task first – drop our copy and return its share.
+      await this.taskRepo.delete(targetTask.id, targetUserId);
+      const winner = await this.sharedTaskRepo.findBySourceTaskAndConnection(taskId, connection.id);
+      if (!winner) throw new Error("Task sharing failed");
+      return winner;
+    }
 
     await this.notificationSender.send(targetUserId, {
       type: "task_shared",

@@ -11,12 +11,15 @@ export class DrizzleSharedTaskRepository implements ISharedTaskRepository {
     connectionId: string,
     sourceTaskId: string,
     targetTaskId: string,
-  ): Promise<SharedTask> {
+  ): Promise<SharedTask | null> {
     const [sharedTask] = await this.db
       .insert(schema.sharedTasks)
       .values({ connectionId, sourceTaskId, targetTaskId })
+      .onConflictDoNothing({
+        target: [schema.sharedTasks.sourceTaskId, schema.sharedTasks.connectionId],
+      })
       .returning();
-    return sharedTask;
+    return sharedTask ?? null;
   }
 
   async findById(id: string): Promise<SharedTask | undefined> {

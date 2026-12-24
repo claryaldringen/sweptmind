@@ -65,6 +65,9 @@ export const sharedTasks = pgTable(
   },
   (table) => [
     uniqueIndex("shared_tasks_source_target_idx").on(table.sourceTaskId, table.targetTaskId),
+    // A task is shared with a connection at most once – concurrent share requests would
+    // otherwise both pass the "already shared?" check and create two copies.
+    uniqueIndex("shared_tasks_source_connection_key").on(table.sourceTaskId, table.connectionId),
     index("shared_tasks_source_idx").on(table.sourceTaskId),
     index("shared_tasks_target_idx").on(table.targetTaskId),
     index("shared_tasks_connection_idx").on(table.connectionId),

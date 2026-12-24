@@ -289,6 +289,28 @@ describe("TaskSharingService", () => {
       expect(mocks.notificationSender.send).not.toHaveBeenCalled();
     });
 
+    it("souběžné sdílení: když záznam mezitím vznikl, smaže svou kopii a vrátí existující", async () => {
+      const winner = makeSharedTask({ id: "shared-winner", targetTaskId: "task-other" });
+      vi.mocked(mocks.taskRepo.findById).mockResolvedValue(makeTask());
+      vi.mocked(mocks.connectionRepo.findBetween).mockResolvedValue(makeConnection());
+      vi.mocked(mocks.sharedTaskRepo.findBySourceTaskAndConnection)
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce(winner);
+      vi.mocked(mocks.listRepo.findDefault).mockResolvedValue(makeList());
+      vi.mocked(mocks.taskRepo.findMaxSortOrder).mockResolvedValue(0);
+      vi.mocked(mocks.taskRepo.create).mockResolvedValue(
+        makeTask({ id: "task-2", userId: "user-2" }),
+      );
+      // Unikátní index (source_task_id, connection_id) – druhý zápis nic nevloží
+      vi.mocked(mocks.sharedTaskRepo.create).mockResolvedValue(null);
+
+      const result = await service.shareTask("task-1", "user-1", "user-2");
+
+      expect(result).toEqual(winner);
+      expect(mocks.taskRepo.delete).toHaveBeenCalledWith("task-2", "user-2");
+      expect(mocks.notificationSender.send).not.toHaveBeenCalled();
+    });
+
     it("smazaný seznam u propojení i v nastavení sdílení přeskočí a použije výchozí seznam", async () => {
       const reverseConnection = makeConnection({
         id: "conn-rev",
