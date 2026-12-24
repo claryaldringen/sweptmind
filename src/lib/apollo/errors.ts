@@ -5,6 +5,7 @@ import {
   ServerError,
   ServerParseError,
 } from "@apollo/client/errors";
+import { isDomainErrorCode } from "@/domain/errors";
 
 /**
  * What a failed replay of a queued mutation means for the rest of the queue:
@@ -25,8 +26,13 @@ function isTransientStatus(status: number): boolean {
 
 export function classifySyncError(error: unknown): SyncErrorKind {
   if (CombinedGraphQLErrors.is(error)) {
-    // Pothos scope-auth: "Not authorized to resolve Mutation.x"
-    const unauthorized = error.errors.some((e) => e.message.startsWith("Not authorized"));
+    // Pothos scope-auth: "Not authorized to resolve Mutation.x". A domain rejection
+    // (NOT_FOUND, VALIDATION, CONFLICT) is never a lost session, whatever its wording.
+    const unauthorized = error.errors.some(
+      (e) =>
+        !isDomainErrorCode(e.extensions?.code) &&
+        (e.extensions?.code === "UNAUTHENTICATED" || e.message.startsWith("Not authorized")),
+    );
     return unauthorized ? "auth" : "application";
   }
 

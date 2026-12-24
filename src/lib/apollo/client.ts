@@ -5,6 +5,7 @@ import { RetryLink } from "@apollo/client/link/retry";
 import { ApolloClient, InMemoryCache } from "@apollo/client-integration-nextjs";
 import { createCachePersistence, createGateLink } from "./cache-persistence";
 import { registerClientData } from "./clear-client-data";
+import { reportDomainError } from "./domain-errors";
 import { shouldRetry } from "./errors";
 import { createOfflineLink } from "./offline-link";
 import { syncManager } from "./sync-manager";
@@ -27,8 +28,10 @@ export function whenCacheReady(): Promise<void> {
 export function makeClient() {
   const isBrowser = typeof window !== "undefined";
 
-  const errorLink = new ErrorLink(({ error }) => {
+  const errorLink = new ErrorLink(({ error, operation }) => {
     if (CombinedGraphQLErrors.is(error)) {
+      // A rejection with a code the user should hear about (toast, see DomainErrorToaster)
+      reportDomainError(error, operation);
       error.errors.forEach(({ message }) => {
         console.error(`[GraphQL error]: ${message}`);
       });

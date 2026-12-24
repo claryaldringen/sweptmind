@@ -2,6 +2,7 @@ import { isUserLocale, type User, type ClientSettings } from "../entities/user";
 import { isValidTimeZone } from "./task-notifications";
 import type { IUserRepository } from "../repositories/user.repository";
 import type { IListRepository } from "../repositories/list.repository";
+import { notFound } from "../errors";
 
 export class UserService {
   constructor(
@@ -13,7 +14,7 @@ export class UserService {
   private async assertOwnsList(listId: string | null, userId: string): Promise<void> {
     if (!listId) return;
     const list = await this.listRepo.findById(listId, userId);
-    if (!list) throw new Error("List not found");
+    if (!list) throw notFound("list");
   }
 
   async getById(id: string): Promise<User | undefined> {

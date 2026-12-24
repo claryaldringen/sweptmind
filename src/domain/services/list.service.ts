@@ -4,6 +4,7 @@ import type { IListRepository } from "../repositories/list.repository";
 import type { IListGroupRepository } from "../repositories/list-group.repository";
 import type { ILocationRepository } from "../repositories/location.repository";
 import type { ITaskRepository } from "../repositories/task.repository";
+import { notFound } from "../errors";
 
 export class ListService {
   constructor(
@@ -37,12 +38,12 @@ export class ListService {
   /** Ids sent by the client must point to the user's own rows. */
   private async assertOwnsGroup(groupId: string, userId: string): Promise<void> {
     const group = await this.groupRepo.findById(groupId, userId);
-    if (!group) throw new Error("List group not found");
+    if (!group) throw notFound("listGroup");
   }
 
   private async assertOwnsLocation(locationId: string, userId: string): Promise<void> {
     const location = await this.locationRepo.findById(locationId, userId);
-    if (!location) throw new Error("Location not found");
+    if (!location) throw notFound("location");
   }
 
   async getDefault(userId: string): Promise<List | undefined> {

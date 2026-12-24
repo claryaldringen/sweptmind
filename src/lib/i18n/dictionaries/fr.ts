@@ -730,4 +730,19 @@ export const fr: Dictionary = {
       "Écrivez à {email} depuis l'adresse e-mail de votre compte. Nous supprimerons le compte sous 30 jours.",
     back: "Retour à SweptMind",
   },
+  errors: {
+    unexpected: "Une erreur s'est produite. Réessaie.",
+    notFound: "Cet élément n'existe plus – il a peut-être été supprimé entre-temps.",
+    validation:
+      "La modification n'a pas pu être enregistrée – les données saisies ne sont pas valides.",
+    conflict: "Cette modification est impossible pour le moment. Recharge la page et réessaie.",
+    dueDateEndBeforeStart: "La fin de l'échéance ne peut pas précéder son début.",
+    circularDependency:
+      "Les tâches s'attendraient l'une l'autre – cette dépendance ne peut pas être définie.",
+    inviteUsed: "Cette invitation a déjà été utilisée.",
+    inviteExpired: "Cette invitation a expiré.",
+    selfConnection: "Tu ne peux pas te connecter avec toi-même.",
+    alreadyConnected: "Tu es déjà connecté(e) avec cet utilisateur.",
+    notConnected: "Tu n'es pas connecté(e) avec cet utilisateur.",
+  },
 };

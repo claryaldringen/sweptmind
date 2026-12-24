@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Toaster } from "sonner";
+import { DomainErrorToaster } from "@/components/layout/domain-error-toaster";
 import { ApolloProvider } from "@/lib/apollo/provider";
 import { SessionProvider } from "@/components/providers/session-provider";
 import { ThemeProvider } from "@/components/providers/theme-provider";
@@ -84,6 +85,7 @@ export default async function RootLayout({
                 <TooltipProvider>
                   {children}
                   <Toaster />
+                  <DomainErrorToaster />
                   <SwProvider />
                 </TooltipProvider>
               </LocaleProvider>

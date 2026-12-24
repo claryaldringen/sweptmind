@@ -714,4 +714,17 @@ export const en: Dictionary = {
       "Email {email} from the address your account uses. We'll delete the account within 30 days.",
     back: "Back to SweptMind",
   },
+  errors: {
+    unexpected: "Something went wrong. Please try again.",
+    notFound: "This item no longer exists – it may have been deleted in the meantime.",
+    validation: "The change could not be saved – the entered data is not valid.",
+    conflict: "This change cannot be made right now. Reload the page and try again.",
+    dueDateEndBeforeStart: "The end of the due date cannot be before its start.",
+    circularDependency: "The tasks would wait for each other – this dependency cannot be set.",
+    inviteUsed: "This invite has already been used.",
+    inviteExpired: "This invite has expired.",
+    selfConnection: "You cannot connect with yourself.",
+    alreadyConnected: "You are already connected with this user.",
+    notConnected: "You are not connected with this user.",
+  },
 };

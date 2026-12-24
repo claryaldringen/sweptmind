@@ -663,6 +663,20 @@ export interface Dictionary {
     noAccessBody: string;
     back: string;
   };
+  /** Rejections the server explains with a code (src/domain/errors.ts) */
+  errors: {
+    unexpected: string;
+    notFound: string;
+    validation: string;
+    conflict: string;
+    dueDateEndBeforeStart: string;
+    circularDependency: string;
+    inviteUsed: string;
+    inviteExpired: string;
+    selfConnection: string;
+    alreadyConnected: string;
+    notConnected: string;
+  };
 }
 
 export type { Locale } from "./locales";

@@ -43,6 +43,24 @@ describe("classifySyncError", () => {
     expect(classifySyncError(serverError(401))).toBe("auth");
   });
 
+  it("recognises a lost session by its code", () => {
+    const error = new CombinedGraphQLErrors({
+      errors: [{ message: "Sign in first", extensions: { code: "UNAUTHENTICATED" } }],
+    });
+
+    expect(classifySyncError(error)).toBe("auth");
+  });
+
+  it("treats a domain rejection as refused for good, whatever its wording", () => {
+    for (const code of ["NOT_FOUND", "VALIDATION", "CONFLICT"]) {
+      const error = new CombinedGraphQLErrors({
+        errors: [{ message: "Not authorized to touch this", extensions: { code } }],
+      });
+      expect(classifySyncError(error)).toBe("application");
+      expect(isConnectivityError(error)).toBe(false);
+    }
+  });
+
   it("does not let an error from outside the link chain block the queue", () => {
     expect(classifySyncError(new Error("Stored mutation cannot be parsed"))).toBe("application");
   });
