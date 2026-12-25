@@ -214,10 +214,11 @@ export default function PrivacyPage() {
           <p>
             Your data is stored in a PostgreSQL database on a server rented from Hetzner. Data is
             encrypted in transit (TLS). We retain your data for as long as your account is active;
-            when you delete your account, your data is deleted from the service immediately. Records
-            of received payments are kept for the period required by law. To let the app work
-            offline, a copy of your tasks is also kept in your browser or app on your device; it is
-            removed when you sign out.
+            when you delete your account, your data is deleted from the service immediately. Daily
+            backups are kept for about two weeks, so deleted data disappears from them within that
+            time. Records of received payments are kept for the period required by law. To let the
+            app work offline, a copy of your tasks is also kept in your browser or app on your
+            device; it is removed when you sign out.
           </p>
         </section>
 
