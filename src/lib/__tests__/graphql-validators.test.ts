@@ -8,7 +8,30 @@ import {
   inviteTokenSchema,
   sharingTargetListSchema,
   completeOnboardingSchema,
+  registerInputSchema,
 } from "../graphql-validators";
+import { loginSchema, registerSchema, PASSWORD_MAX_LENGTH } from "../validators";
+
+describe("délka hesla", () => {
+  const account = { name: "Test User", email: "test@example.com" };
+
+  it("registrace na serveru i ve formuláři bere heslo 8–128 znaků", () => {
+    expect(PASSWORD_MAX_LENGTH).toBe(128);
+    for (const schema of [registerInputSchema, registerSchema]) {
+      expect(schema.safeParse({ ...account, password: "x".repeat(7) }).success).toBe(false);
+      expect(schema.safeParse({ ...account, password: "x".repeat(8) }).success).toBe(true);
+      expect(schema.safeParse({ ...account, password: "x".repeat(128) }).success).toBe(true);
+      expect(schema.safeParse({ ...account, password: "x".repeat(129) }).success).toBe(false);
+    }
+  });
+
+  it("přihlášení pustí každé heslo, které projde registrací, a delší ne", () => {
+    const login = (password: string) =>
+      loginSchema.safeParse({ email: account.email, password }).success;
+    expect(login("x".repeat(128))).toBe(true);
+    expect(login("x".repeat(129))).toBe(false);
+  });
+});
 
 describe("validace vstupů – kroky, skupiny, sdílení, onboarding", () => {
   it("název kroku: 1–500 znaků", () => {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isTaskDateString } from "@/domain/services/task-date";
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "./validators";
 
 const taskDate = z
   .string()
@@ -125,7 +126,7 @@ export const createStepSchema = z.object({
 export const registerInputSchema = z.object({
   name: z.string().min(2).max(100),
   email: z.string().email(),
-  password: z.string().min(8).max(200),
+  password: z.string().min(PASSWORD_MIN_LENGTH).max(PASSWORD_MAX_LENGTH),
 });
 
 export const createTagSchema = z.object({
