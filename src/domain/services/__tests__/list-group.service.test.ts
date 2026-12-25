@@ -18,6 +18,7 @@ function makeGroup(overrides: Partial<ListGroup> = {}): ListGroup {
 
 function makeGroupRepo(overrides: Partial<IListGroupRepository> = {}): IListGroupRepository {
   return {
+    findById: vi.fn().mockResolvedValue(undefined),
     findByUser: vi.fn().mockResolvedValue([]),
     findMaxSortOrder: vi.fn().mockResolvedValue(undefined),
     create: vi.fn(),
@@ -38,7 +39,7 @@ function makeListRepo(overrides: Partial<IListRepository> = {}): IListRepository
     create: vi.fn(),
     update: vi.fn(),
     deleteNonDefault: vi.fn(),
-    updateSortOrder: vi.fn(),
+    reorder: vi.fn(),
     ungroupByGroupId: vi.fn(),
     deleteManyNonDefault: vi.fn(),
     ...overrides,
@@ -80,10 +81,11 @@ describe("ListGroupService", () => {
   });
 
   describe("delete", () => {
-    it("nejdřív odebere groupId z listů a pak smaže skupinu", async () => {
+    it("odebere groupId jen z uživatelových listů a pak smaže jeho skupinu", async () => {
       const result = await service.delete("group-1", "user-1");
 
-      expect(listRepo.ungroupByGroupId).toHaveBeenCalledWith("group-1");
+      // Oba dotazy nesou userId – cizí id skupiny nic nezmění
+      expect(listRepo.ungroupByGroupId).toHaveBeenCalledWith("group-1", "user-1");
       expect(groupRepo.delete).toHaveBeenCalledWith("group-1", "user-1");
       expect(result).toBe(true);
     });

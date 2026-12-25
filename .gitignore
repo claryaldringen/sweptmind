@@ -56,3 +56,12 @@ apps/desktop/release/
 .idea/
 .superpowers/
 .worktrees/
+
+# Claude Code agent worktrees
+.claude/worktrees/
+
+# scripts/ops/deploy.sh – state on the server
+/.next.previous/
+/.next.failed/
+/.deploy-previous
+/.deploy.lock

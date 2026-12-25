@@ -2,6 +2,10 @@ import type { User, CreateUserInput, ClientSettings } from "../entities/user";
 
 export interface IUserRepository {
   findById(id: string): Promise<User | undefined>;
+  /**
+   * Ignores letter case (accounts created before e-mails were lower-cased keep their
+   * spelling); if more accounts differ only by case, the exact spelling wins.
+   */
   findByEmail(email: string): Promise<User | undefined>;
   create(input: CreateUserInput): Promise<User>;
   /** Deletes the user; everything owned by them goes along via ON DELETE CASCADE. */
@@ -17,9 +21,6 @@ export interface IUserRepository {
   getCalendarTargetListId(userId: string): Promise<string | null>;
   updateOnboardingCompleted(userId: string, completed: boolean): Promise<void>;
   updatePassword(userId: string, hashedPassword: string): Promise<void>;
-  createPasswordResetToken(email: string): Promise<string | null>;
-  validatePasswordResetToken(token: string): Promise<string | null>;
-  deletePasswordResetToken(token: string): Promise<void>;
   updateAiEnabled(userId: string, enabled: boolean): Promise<void>;
   updateClientSettings(userId: string, settings: ClientSettings): Promise<void>;
   updateLlmModel(userId: string, model: string): Promise<void>;
@@ -53,6 +54,6 @@ export interface IUserRepository {
   getTimeZone(userId: string): Promise<string | null>;
   findUsersWithExpiringChannels(
     before: Date,
-  ): Promise<Array<{ id: string; googleCalendarChannelId: string }>>;
+  ): Promise<Array<{ id: string; googleCalendarChannelId: string | null }>>;
   updateSharingDefaultList(userId: string, listId: string | null): Promise<void>;
 }

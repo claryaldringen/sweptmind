@@ -166,3 +166,22 @@ describe("další jazyky", () => {
     );
   });
 });
+
+describe("neplatné uložené datum", () => {
+  it("formatTaskDate nevyhodí výjimku a vrátí hodnotu tak, jak je", () => {
+    expect(formatTaskDate("2026-99-99", CS)).toBe("2026-99-99");
+    expect(formatTaskDate("2026-02-31T10:00", CS)).toBe("2026-02-31T10:00");
+    expect(formatTaskDate("nesmysl", { ...EN, withYear: true })).toBe("nesmysl");
+    expect(formatTaskDate("", CS)).toBe("");
+  });
+
+  it("slovní popisek dne má přednost i u neplatného data", () => {
+    expect(formatTaskDate("2026-99-99", { ...CS, dayLabel: "Dnes" })).toBe("Dnes");
+  });
+
+  it("formatDueDate přežije neplatný začátek i konec", () => {
+    expect(formatDueDate("2026-99-99", null, CS)).toBe("2026-99-99");
+    expect(formatDueDate("2026-08-27T11:00", "2026-08-27T99:00", CS)).toBe("27.8., 11:00");
+    expect(formatDueDate("2026-08-27", "2026-13-40", CS)).toBe("27.8. – 2026-13-40");
+  });
+});

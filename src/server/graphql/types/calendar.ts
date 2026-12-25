@@ -2,7 +2,7 @@ import { builder } from "../builder";
 
 builder.mutationField("getCalendarToken", (t) =>
   t.string({
-    authScopes: { authenticated: true },
+    authScopes: { session: true },
     resolve: async (_root, _args, ctx) => {
       return ctx.services.user.getCalendarToken(ctx.userId!);
     },
@@ -11,7 +11,7 @@ builder.mutationField("getCalendarToken", (t) =>
 
 builder.mutationField("regenerateCalendarToken", (t) =>
   t.string({
-    authScopes: { authenticated: true },
+    authScopes: { session: true },
     resolve: async (_root, _args, ctx) => {
       return ctx.services.user.regenerateCalendarToken(ctx.userId!);
     },
@@ -142,13 +142,12 @@ builder.queryField("tasksInGoogleCalendar", (t) =>
 
 builder.mutationField("disconnectGoogleCalendar", (t) =>
   t.boolean({
-    authScopes: { authenticated: true },
+    authScopes: { session: true },
     resolve: async (_root, _args, ctx) => {
-      // Clear channel settings (channel will expire on its own since we
-      // don't persist the resourceId needed to call stopChannel)
-      await ctx.services.user.updateGoogleCalendarChannel(ctx.userId!, null, null);
-      await ctx.services.user.updateGoogleCalendarEnabled(ctx.userId!, false);
-      await ctx.services.user.updateGoogleCalendarSyncToken(ctx.userId!, null);
+      await ctx.services.googleCalendar.disconnect(
+        ctx.userId!,
+        `${process.env.AUTH_URL}/api/google-calendar/webhook`,
+      );
       return true;
     },
   }),

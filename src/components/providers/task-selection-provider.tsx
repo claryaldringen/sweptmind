@@ -79,6 +79,10 @@ export function TaskSelectionProvider({
       }
 
       if ((e.key === "ArrowDown" || e.key === "ArrowUp") && getFocusArea() === "tasks") {
+        // A keyboard drag is in progress (dnd-kit marks the lifted item) – the arrows move it
+        if (document.querySelector('[aria-roledescription="sortable"][aria-pressed="true"]')) {
+          return;
+        }
         e.preventDefault();
         const direction = e.key === "ArrowDown" ? "down" : "up";
         if (e.shiftKey) {

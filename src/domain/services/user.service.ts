@@ -1,9 +1,21 @@
 import { isUserLocale, type User, type ClientSettings } from "../entities/user";
 import { isValidTimeZone } from "./task-notifications";
 import type { IUserRepository } from "../repositories/user.repository";
+import type { IListRepository } from "../repositories/list.repository";
+import { notFound } from "../errors";
 
 export class UserService {
-  constructor(private readonly userRepo: IUserRepository) {}
+  constructor(
+    private readonly userRepo: IUserRepository,
+    private readonly listRepo: IListRepository,
+  ) {}
+
+  /** A list id sent by the client must point to the user's own list (null clears the setting). */
+  private async assertOwnsList(listId: string | null, userId: string): Promise<void> {
+    if (!listId) return;
+    const list = await this.listRepo.findById(listId, userId);
+    if (!list) throw notFound("list");
+  }
 
   async getById(id: string): Promise<User | undefined> {
     return this.userRepo.findById(id);
@@ -34,6 +46,7 @@ export class UserService {
   }
 
   async updateCalendarTargetListId(userId: string, listId: string | null): Promise<void> {
+    await this.assertOwnsList(listId, userId);
     await this.userRepo.updateCalendarTargetListId(userId, listId);
   }
 
@@ -82,6 +95,7 @@ export class UserService {
   }
 
   async updateGoogleCalendarTargetListId(userId: string, listId: string | null): Promise<void> {
+    await this.assertOwnsList(listId, userId);
     await this.userRepo.updateGoogleCalendarTargetListId(userId, listId);
   }
 
@@ -106,6 +120,7 @@ export class UserService {
   }
 
   async updateSharingDefaultList(userId: string, listId: string | null): Promise<void> {
+    await this.assertOwnsList(listId, userId);
     await this.userRepo.updateSharingDefaultList(userId, listId);
   }
 }

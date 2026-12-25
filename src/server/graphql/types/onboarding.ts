@@ -1,4 +1,5 @@
 import { builder } from "../builder";
+import { completeOnboardingSchema } from "@/lib/graphql-validators";
 
 const OnboardingLocationInput = builder.inputType("OnboardingLocationInput", {
   fields: (t) => ({
@@ -30,7 +31,8 @@ builder.mutationField("completeOnboarding", (t) =>
     args: { input: t.arg({ type: CompleteOnboardingInput, required: true }) },
     resolve: async (_root, args, ctx) => {
       if (!ctx.userId) throw new Error("Not authenticated");
-      const lists = args.input.lists.map((l) => ({
+      const input = completeOnboardingSchema.parse(args.input);
+      const lists = input.lists.map((l) => ({
         name: l.name,
         icon: l.icon ?? null,
         deviceContext: l.deviceContext ?? null,

@@ -2,6 +2,27 @@ import { useEffect, useRef, useState } from "react";
 import { gql } from "@apollo/client";
 import { useMutation } from "@apollo/client/react";
 import { useTranslations } from "@/lib/i18n";
+import {
+  TaskAnalysisScheduler,
+  classifyAnalysisError,
+  type AnalyzableTask,
+} from "./task-analysis-scheduler";
+
+/** How often the hook looks for work while the tab is visible. */
+const TICK_MS = 2_000;
+
+/**
+ * One per tab, not per list: backoff must survive navigating between lists, otherwise
+ * every navigation would start hammering a failing LLM again.
+ */
+const scheduler = new TaskAnalysisScheduler();
+
+/**
+ * Whether analysis was on the last time any list looked. A refusal from the server
+ * (monthly limit, AI off) is forgotten only when this flips from off to on — not on
+ * every navigation between lists, which would retry the refused request each time.
+ */
+let wasEnabled = false;
 
 const ANALYZE_TASK = gql`
   mutation AnalyzeTask($taskId: String!, $locale: String) {
@@ -38,15 +59,6 @@ const ANALYZE_TASK = gql`
   }
 `;
 
-interface AnalyzableTask {
-  id: string;
-  title: string;
-  isCompleted: boolean;
-  aiAnalysis?: {
-    analyzedTitle: string;
-  } | null;
-}
-
 interface AnalyzeTaskResult {
   analyzeTask: {
     id: string;
@@ -62,20 +74,26 @@ interface AnalyzeTaskResult {
   } | null;
 }
 
+/**
+ * Analyses tasks with AI in the background, one at a time: tasks of the current view
+ * first, the rest of the account slowly (see TaskAnalysisScheduler for the pacing and
+ * for what happens when the LLM fails). Nothing is sent while the tab is hidden or offline.
+ *
+ * Returns the id of the task being analysed right now (null when idle).
+ */
 export function useTaskAnalysis(
   tasks: AnalyzableTask[],
-  isPremium: boolean,
+  enabled: boolean,
   allTasks?: AnalyzableTask[],
-) {
+): string | null {
   const { locale } = useTranslations();
-  const [analyzingIds, setAnalyzingIds] = useState<Set<string>>(new Set());
-  const analyzedRef = useRef<Set<string>>(new Set());
+  const [analyzingId, setAnalyzingId] = useState<string | null>(null);
   const tasksRef = useRef(tasks);
-  tasksRef.current = tasks;
   const allTasksRef = useRef(allTasks);
-  allTasksRef.current = allTasks;
-  const busyRef = useRef(false);
-  const disabledRef = useRef(false);
+  useEffect(() => {
+    tasksRef.current = tasks;
+    allTasksRef.current = allTasks;
+  });
 
   const [analyzeTask] = useMutation<AnalyzeTaskResult>(ANALYZE_TASK, {
     update(cache, { data }) {
@@ -127,58 +145,50 @@ export function useTaskAnalysis(
   });
 
   useEffect(() => {
-    if (!isPremium) return;
+    if (!enabled) {
+      wasEnabled = false;
+      return;
+    }
+    if (!wasEnabled) scheduler.enable();
+    wasEnabled = true;
 
-    const interval = setInterval(async () => {
-      if (busyRef.current || disabledRef.current) return;
+    let interval: ReturnType<typeof setInterval> | null = null;
 
-      const filterNeedsAnalysis = (list: AnalyzableTask[]) =>
-        list.filter(
-          (t) =>
-            !t.isCompleted &&
-            !analyzedRef.current.has(t.id) &&
-            (!t.aiAnalysis || t.aiAnalysis.analyzedTitle !== t.title),
-        );
+    const tick = async () => {
+      if (document.visibilityState === "hidden" || navigator.onLine === false) return;
+      const pick = scheduler.next(tasksRef.current, allTasksRef.current, Date.now());
+      if (!pick) return;
 
-      // Priority: current list first, then remaining tasks
-      let needsAnalysis = filterNeedsAnalysis(tasksRef.current);
-      if (needsAnalysis.length === 0 && allTasksRef.current) {
-        needsAnalysis = filterNeedsAnalysis(allTasksRef.current);
-      }
-
-      if (needsAnalysis.length === 0) return;
-
-      const task = needsAnalysis[0];
-      analyzedRef.current.add(task.id);
-      setAnalyzingIds((prev) => new Set(prev).add(task.id));
-      busyRef.current = true;
-
+      scheduler.start(pick, Date.now());
+      setAnalyzingId(pick.task.id);
       try {
-        await analyzeTask({ variables: { taskId: task.id, locale } });
+        const { data } = await analyzeTask({ variables: { taskId: pick.task.id, locale } });
+        scheduler.finish(data?.analyzeTask ? "success" : "failure", Date.now());
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (
-          msg.includes("AI is not configured") ||
-          msg.includes("not configured") ||
-          msg.includes("Monthly AI analysis limit reached")
-        ) {
-          // Stop polling entirely — AI is not available or budget exhausted
-          disabledRef.current = true;
-        } else {
-          analyzedRef.current.delete(task.id);
-        }
+        scheduler.finish(classifyAnalysisError(err), Date.now());
       } finally {
-        busyRef.current = false;
-        setAnalyzingIds((prev) => {
-          const next = new Set(prev);
-          next.delete(task.id);
-          return next;
-        });
+        setAnalyzingId((current) => (current === pick.task.id ? null : current));
       }
-    }, 2000);
+    };
 
-    return () => clearInterval(interval);
-  }, [isPremium, analyzeTask, locale]);
+    // No timer at all in a hidden tab — a background tab must not keep waking up
+    const sync = () => {
+      const visible = document.visibilityState !== "hidden";
+      if (visible && !interval) {
+        interval = setInterval(tick, TICK_MS);
+      } else if (!visible && interval) {
+        clearInterval(interval);
+        interval = null;
+      }
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
 
-  return analyzingIds;
+    return () => {
+      document.removeEventListener("visibilitychange", sync);
+      if (interval) clearInterval(interval);
+    };
+  }, [enabled, analyzeTask, locale]);
+
+  return analyzingId;
 }

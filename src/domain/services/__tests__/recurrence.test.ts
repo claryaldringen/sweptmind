@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect } from "vitest";
 import {
   parseRecurrence,
   computeNextDueDate,
@@ -7,6 +7,7 @@ import {
   alignDueDateToRecurrence,
   orderedWeekdays,
   nextOccurrenceFrom,
+  withRecurrenceAnchor,
 } from "../recurrence";
 
 describe("parseRecurrence", () => {
@@ -196,74 +197,65 @@ describe("computeNextDueDate", () => {
 });
 
 describe("computeFirstOccurrence", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   it("DAILY: returns today", () => {
-    vi.useFakeTimers({ now: new Date(2026, 2, 8) }); // 2026-03-08
-    expect(computeFirstOccurrence("DAILY")).toBe("2026-03-08");
+    // 2026-03-08
+    expect(computeFirstOccurrence("DAILY", "2026-03-08")).toBe("2026-03-08");
   });
 
   it("WEEKLY: returns today if today matches a selected day", () => {
-    vi.useFakeTimers({ now: new Date(2026, 2, 8) }); // Sunday = day 0
-    expect(computeFirstOccurrence("WEEKLY:0")).toBe("2026-03-08");
+    // Sunday = day 0
+    expect(computeFirstOccurrence("WEEKLY:0", "2026-03-08")).toBe("2026-03-08");
   });
 
   it("WEEKLY: returns next matching day this week", () => {
-    vi.useFakeTimers({ now: new Date(2026, 2, 9) }); // Monday = day 1
+    // Monday = day 1
     // Wednesday is day 3, 2 days ahead
-    expect(computeFirstOccurrence("WEEKLY:3,5")).toBe("2026-03-11");
+    expect(computeFirstOccurrence("WEEKLY:3,5", "2026-03-09")).toBe("2026-03-11");
   });
 
   it("WEEKLY: wraps to next week if no remaining days", () => {
-    vi.useFakeTimers({ now: new Date(2026, 2, 13) }); // Friday = day 5
+    // Friday = day 5
     // Only Monday (day 1) selected, next Monday is 2026-03-16
-    expect(computeFirstOccurrence("WEEKLY:1")).toBe("2026-03-16");
+    expect(computeFirstOccurrence("WEEKLY:1", "2026-03-13")).toBe("2026-03-16");
   });
 
   it("MONTHLY: returns today", () => {
-    vi.useFakeTimers({ now: new Date(2026, 2, 15) });
-    expect(computeFirstOccurrence("MONTHLY")).toBe("2026-03-15");
+    expect(computeFirstOccurrence("MONTHLY", "2026-03-15")).toBe("2026-03-15");
   });
 
   it("MONTHLY_LAST: returns last day of current month", () => {
-    vi.useFakeTimers({ now: new Date(2026, 1, 15) }); // Feb 15
-    expect(computeFirstOccurrence("MONTHLY_LAST")).toBe("2026-02-28");
+    // Feb 15
+    expect(computeFirstOccurrence("MONTHLY_LAST", "2026-02-15")).toBe("2026-02-28");
   });
 
   it("MONTHLY_LAST: returns today if today is the last day", () => {
-    vi.useFakeTimers({ now: new Date(2026, 1, 28) }); // Feb 28 (last day)
-    expect(computeFirstOccurrence("MONTHLY_LAST")).toBe("2026-02-28");
+    // Feb 28 (last day)
+    expect(computeFirstOccurrence("MONTHLY_LAST", "2026-02-28")).toBe("2026-02-28");
   });
 
   it("YEARLY: returns today", () => {
-    vi.useFakeTimers({ now: new Date(2026, 5, 1) });
-    expect(computeFirstOccurrence("YEARLY")).toBe("2026-06-01");
+    expect(computeFirstOccurrence("YEARLY", "2026-06-01")).toBe("2026-06-01");
   });
 
   it("returns null for invalid recurrence", () => {
-    expect(computeFirstOccurrence("INVALID")).toBeNull();
+    expect(computeFirstOccurrence("INVALID", "2026-03-08")).toBeNull();
   });
 
   it("DAILY:3 still returns today", () => {
-    vi.useFakeTimers({ now: new Date(2026, 2, 8) });
-    expect(computeFirstOccurrence("DAILY:3")).toBe("2026-03-08");
+    expect(computeFirstOccurrence("DAILY:3", "2026-03-08")).toBe("2026-03-08");
   });
 
   it("WEEKLY:2 still returns next matching day from today", () => {
-    vi.useFakeTimers({ now: new Date(2026, 2, 9) }); // Monday = day 1
-    expect(computeFirstOccurrence("WEEKLY:2:3,5")).toBe("2026-03-11");
+    // Monday = day 1
+    expect(computeFirstOccurrence("WEEKLY:2:3,5", "2026-03-09")).toBe("2026-03-11");
   });
 
   it("MONTHLY:4 still returns today", () => {
-    vi.useFakeTimers({ now: new Date(2026, 2, 15) });
-    expect(computeFirstOccurrence("MONTHLY:4")).toBe("2026-03-15");
+    expect(computeFirstOccurrence("MONTHLY:4", "2026-03-15")).toBe("2026-03-15");
   });
 
   it("YEARLY:2 still returns today", () => {
-    vi.useFakeTimers({ now: new Date(2026, 5, 1) });
-    expect(computeFirstOccurrence("YEARLY:2")).toBe("2026-06-01");
+    expect(computeFirstOccurrence("YEARLY:2", "2026-06-01")).toBe("2026-06-01");
   });
 });
 
@@ -462,5 +454,141 @@ describe("nextOccurrenceFrom", () => {
     expect(nextOccurrenceFrom("WEEKLY:4", "2026-10-08", "2026-10-09", { includeToday: true })).toBe(
       "2026-10-15",
     );
+  });
+});
+
+/** Several consecutive occurrences, each computed from the previous one (as completing does). */
+function series(recurrence: string, start: string, count: number): string[] {
+  const dates: string[] = [];
+  let current = start;
+  for (let i = 0; i < count; i++) {
+    current = computeNextDueDate(recurrence, current)!;
+    dates.push(current);
+  }
+  return dates;
+}
+
+describe("kotva dne u měsíčního a ročního opakování", () => {
+  it("MONTHLY:1:31 se po kratším měsíci vrací na 31.", () => {
+    expect(series("MONTHLY:1:31", "2026-01-31", 5)).toEqual([
+      "2026-02-28",
+      "2026-03-31",
+      "2026-04-30",
+      "2026-05-31",
+      "2026-06-30",
+    ]);
+  });
+
+  it("MONTHLY:1:30 zůstává na 30. (ne poslední den měsíce)", () => {
+    expect(series("MONTHLY:1:30", "2026-01-30", 3)).toEqual([
+      "2026-02-28",
+      "2026-03-30",
+      "2026-04-30",
+    ]);
+  });
+
+  it("MONTHLY:2:31 drží kotvu i s intervalem a časem", () => {
+    expect(series("MONTHLY:2:31", "2026-12-31T09:00", 3)).toEqual([
+      "2027-02-28T09:00",
+      "2027-04-30T09:00",
+      "2027-06-30T09:00",
+    ]);
+  });
+
+  it("YEARLY:1:29 se v přestupném roce vrací na 29. února", () => {
+    expect(series("YEARLY:1:29", "2024-02-29", 5)).toEqual([
+      "2025-02-28",
+      "2026-02-28",
+      "2027-02-28",
+      "2028-02-29",
+      "2029-02-28",
+    ]);
+  });
+
+  it("kotva přestane platit, když uživatel termín přesune na jiný den", () => {
+    expect(series("MONTHLY:1:31", "2026-01-15", 2)).toEqual(["2026-02-15", "2026-03-15"]);
+  });
+
+  it("bez kotvy se den po zkrácení neobnoví (původní den není znám)", () => {
+    expect(series("MONTHLY", "2026-01-31", 2)).toEqual(["2026-02-28", "2026-03-28"]);
+  });
+
+  it("nextOccurrenceFrom drží původní den přes přeskočené výskyty i bez kotvy", () => {
+    expect(nextOccurrenceFrom("MONTHLY", "2026-01-31", "2026-03-05")).toBe("2026-03-31");
+    expect(nextOccurrenceFrom("YEARLY", "2024-02-29", "2027-06-01")).toBe("2028-02-29");
+  });
+
+  it("parseRecurrence přijme kotvu a odmítne neplatnou", () => {
+    expect(parseRecurrence("MONTHLY:1:31")).toEqual({
+      type: "MONTHLY",
+      interval: 1,
+      anchorDay: 31,
+    });
+    expect(parseRecurrence("YEARLY:2:29")).toEqual({ type: "YEARLY", interval: 2, anchorDay: 29 });
+    expect(parseRecurrence("MONTHLY:1:32")).toBeNull();
+    expect(parseRecurrence("MONTHLY:1:0")).toBeNull();
+    expect(parseRecurrence("MONTHLY:1:31:5")).toBeNull();
+  });
+
+  it("withRecurrenceAnchor přidá kotvu jen tam, kde hrozí zkrácení", () => {
+    expect(withRecurrenceAnchor("MONTHLY", "2026-01-31")).toBe("MONTHLY:1:31");
+    expect(withRecurrenceAnchor("MONTHLY:3", "2026-01-29T08:00")).toBe("MONTHLY:3:29");
+    expect(withRecurrenceAnchor("MONTHLY", "2026-01-28")).toBe("MONTHLY");
+    expect(withRecurrenceAnchor("MONTHLY:1:31", "2026-01-15")).toBe("MONTHLY");
+    expect(withRecurrenceAnchor("MONTHLY:2:31", "2026-01-15")).toBe("MONTHLY:2");
+    expect(withRecurrenceAnchor("YEARLY", "2024-02-29")).toBe("YEARLY:1:29");
+    expect(withRecurrenceAnchor("YEARLY", "2026-03-31")).toBe("YEARLY");
+    expect(withRecurrenceAnchor("MONTHLY", null)).toBe("MONTHLY");
+    expect(withRecurrenceAnchor("WEEKLY:1,3", "2026-01-31")).toBe("WEEKLY:1,3");
+    expect(withRecurrenceAnchor("MONTHLY_LAST", "2026-01-31")).toBe("MONTHLY_LAST");
+  });
+
+  it("formatRecurrenceLabel kotvu nezobrazuje", () => {
+    const labels = {
+      everyDay: "Každý den",
+      everyNDays: (n: number) => `Každé ${n} dny`,
+      everyNWeeks: (n: number) => `Každé ${n} týdny`,
+      everyMonth: "Každý měsíc",
+      everyNMonths: (n: number) => `Každé ${n} měsíce`,
+      everyLastDay: "Poslední den v měsíci",
+      everyYear: "Každý rok",
+      everyNYears: (n: number) => `Každé ${n} roky`,
+      daysShort: ["Ne", "Po", "Út", "St", "Čt", "Pá", "So"],
+    };
+    expect(formatRecurrenceLabel("MONTHLY:1:31", labels)).toBe("Každý měsíc");
+    expect(formatRecurrenceLabel("YEARLY:2:29", labels)).toBe("Každé 2 roky");
+  });
+});
+
+describe("vícetýdenní opakování – týden začíná pondělím (jako RRULE WKST=MO)", () => {
+  it("WEEKLY:2:0,1 páruje pondělí s nedělí téhož týdne", () => {
+    // 2026-03-09 je pondělí
+    expect(series("WEEKLY:2:0,1", "2026-03-09", 4)).toEqual([
+      "2026-03-15", // neděle téhož týdne
+      "2026-03-23", // pondělí ob týden
+      "2026-03-29",
+      "2026-04-06",
+    ]);
+  });
+
+  it("WEEKLY:2:0 z neděle skočí o 14 dní", () => {
+    expect(series("WEEKLY:2:0", "2026-03-15", 2)).toEqual(["2026-03-29", "2026-04-12"]);
+  });
+
+  it("WEEKLY:3:6,0 drží sobotu a neděli v jednom týdnu", () => {
+    // 2026-03-14 je sobota
+    expect(series("WEEKLY:3:6,0", "2026-03-14", 3)).toEqual([
+      "2026-03-15",
+      "2026-04-04",
+      "2026-04-05",
+    ]);
+  });
+
+  it("týdenní opakování bez intervalu se nemění", () => {
+    expect(series("WEEKLY:0,1", "2026-03-09", 3)).toEqual([
+      "2026-03-15",
+      "2026-03-16",
+      "2026-03-22",
+    ]);
   });
 });

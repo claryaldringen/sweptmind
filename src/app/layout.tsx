@@ -1,13 +1,16 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Toaster } from "sonner";
+import { DomainErrorToaster } from "@/components/layout/domain-error-toaster";
 import { ApolloProvider } from "@/lib/apollo/provider";
 import { SessionProvider } from "@/components/providers/session-provider";
 import { ThemeProvider } from "@/components/providers/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { LocaleProvider } from "@/components/providers/locale-provider";
 import { getRequestLocale } from "@/lib/i18n/server";
+import { dictionaries } from "@/lib/i18n/dictionaries";
 import { SwProvider } from "@/components/providers/sw-provider";
+import { NativeAppLinks } from "@/components/providers/native-app-links";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -33,7 +36,7 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   title: { default: "SweptMind", template: "%s | SweptMind" },
   description: "GTD-inspired task management app. Stay organized, get things done.",
-  metadataBase: new URL(process.env.AUTH_URL || "http://localhost:3000"),
+  metadataBase: new URL(process.env.AUTH_URL || "http://localhost:3006"),
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
@@ -79,11 +82,13 @@ export default async function RootLayout({
         <ThemeProvider>
           <SessionProvider>
             <ApolloProvider>
-              <LocaleProvider>
+              <LocaleProvider initialLocale={locale} initialDictionary={dictionaries[locale]}>
                 <TooltipProvider>
                   {children}
                   <Toaster />
+                  <DomainErrorToaster />
                   <SwProvider />
+                  <NativeAppLinks />
                 </TooltipProvider>
               </LocaleProvider>
             </ApolloProvider>

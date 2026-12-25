@@ -3,6 +3,7 @@ import type { Database } from "@/server/db";
 import * as schema from "@/server/db/schema";
 import type { IAttachmentRepository } from "@/domain/repositories/attachment.repository";
 import type { TaskAttachment, CreateAttachmentInput } from "@/domain/entities/task-attachment";
+import { isOwnStoredFile } from "@/domain/services/attachment-files";
 
 export class DrizzleAttachmentRepository implements IAttachmentRepository {
   constructor(private readonly db: Database) {}
@@ -58,6 +59,8 @@ export class DrizzleAttachmentRepository implements IAttachmentRepository {
       .from(schema.taskAttachments)
       .innerJoin(schema.tasks, eq(schema.taskAttachments.taskId, schema.tasks.id))
       .where(eq(schema.tasks.userId, userId));
-    return rows.map((row) => row.blobUrl);
+    // Only files in the user's own folder: older rows could carry a reference chosen by the
+    // client, and the caller deletes whatever it gets
+    return rows.map((row) => row.blobUrl).filter((url) => isOwnStoredFile(url, userId));
   }
 }

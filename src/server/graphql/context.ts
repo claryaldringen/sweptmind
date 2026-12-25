@@ -1,6 +1,6 @@
-import { auth } from "@/lib/auth";
 import { services, repos, type Services } from "@/infrastructure/container";
 import { createDataLoaders, type DataLoaders } from "./dataloaders";
+import type { RequestAuth } from "./request-auth";
 
 export interface GraphQLContext {
   services: Services;
@@ -8,30 +8,20 @@ export interface GraphQLContext {
   userId: string | null;
   /** Authenticated with an API token (CLI, MCP) rather than the browser session */
   viaApiToken: boolean;
+  /** Id of the API token the request came with, null for session requests */
+  apiTokenId: string | null;
+  /** Client address as reported by the reverse proxy — for per-IP rate limits */
+  clientIp: string;
 }
 
-export async function createContext(request?: Request): Promise<GraphQLContext> {
-  let userId: string | null = null;
-  let viaApiToken = false;
-
-  // Try API token first (Authorization: Bearer sm_...)
-  const authHeader = request?.headers.get("authorization");
-  if (authHeader?.startsWith("Bearer sm_")) {
-    const token = authHeader.slice(7); // "Bearer ".length
-    userId = await services.apiToken.validateToken(token);
-    viaApiToken = userId !== null;
-  }
-
-  // Fall back to session auth
-  if (!userId) {
-    const session = await auth();
-    userId = session?.user?.id ?? null;
-  }
-
+/** The route resolves who is asking once per request and passes it in. */
+export function createContext(auth: RequestAuth, clientIp: string): GraphQLContext {
   return {
     services,
-    loaders: createDataLoaders(repos, userId ?? ""),
-    userId,
-    viaApiToken,
+    loaders: createDataLoaders(repos, auth.userId ?? ""),
+    userId: auth.userId,
+    viaApiToken: auth.viaApiToken,
+    apiTokenId: auth.apiTokenId,
+    clientIp,
   };
 }

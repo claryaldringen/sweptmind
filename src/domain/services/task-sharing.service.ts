@@ -1,4 +1,4 @@
-import type { SharedTask } from "../entities/shared-task";
+import type { SharedTask, SharedTaskCounterpart } from "../entities/shared-task";
 import type { Task } from "../entities/task";
 import type { ISharedTaskRepository } from "../repositories/shared-task.repository";
 import type { IUserConnectionRepository } from "../repositories/user-connection.repository";
@@ -6,6 +6,7 @@ import type { ITaskRepository } from "../repositories/task.repository";
 import type { IListRepository } from "../repositories/list.repository";
 import type { IUserRepository } from "../repositories/user.repository";
 import type { INotificationSender } from "../ports/notification-sender";
+import { conflict, notFound } from "../errors";
 
 const SYNCED_FIELDS = ["dueDate", "dueDateEnd", "recurrence"] as const;
 
@@ -21,22 +22,17 @@ export class TaskSharingService {
 
   async shareTask(taskId: string, userId: string, targetUserId: string): Promise<SharedTask> {
     const task = await this.taskRepo.findById(taskId, userId);
-    if (!task) throw new Error("Task not found");
+    if (!task) throw notFound("task");
 
     const connection = await this.connectionRepo.findBetween(userId, targetUserId);
-    if (!connection) throw new Error("Not connected with this user");
+    if (!connection) throw conflict("NOT_CONNECTED", "Not connected with this user");
 
-    // Resolve target list: per-connection > global default > default list
-    const reverseConnection = await this.connectionRepo.findBetween(targetUserId, userId);
-    let targetListId = reverseConnection?.targetListId ?? null;
-    if (!targetListId) {
-      const targetUser = await this.userRepo.findById(targetUserId);
-      targetListId = targetUser?.sharingDefaultListId ?? null;
-    }
-    if (!targetListId) {
-      const defaultList = await this.listRepo.findDefault(targetUserId);
-      targetListId = defaultList?.id ?? null;
-    }
+    // Sharing is idempotent – a repeated request returns the existing share (no second copy,
+    // no second notification).
+    const existing = await this.sharedTaskRepo.findBySourceTaskAndConnection(taskId, connection.id);
+    if (existing) return existing;
+
+    const targetListId = await this.resolveTargetListId(userId, targetUserId);
     if (!targetListId) throw new Error("No target list available");
 
     const maxSort = await this.taskRepo.findMaxSortOrder(targetListId);
@@ -51,43 +47,101 @@ export class TaskSharingService {
     });
 
     const shared = await this.sharedTaskRepo.create(connection.id, taskId, targetTask.id);
+    if (!shared) {
+      // A concurrent request shared the task first – drop our copy and return its share.
+      await this.taskRepo.delete(targetTask.id, targetUserId);
+      const winner = await this.sharedTaskRepo.findBySourceTaskAndConnection(taskId, connection.id);
+      if (!winner) throw new Error("Task sharing failed");
+      return winner;
+    }
 
     await this.notificationSender.send(targetUserId, {
       type: "task_shared",
-      title: "New shared task",
-      body: `A task was shared with you: "${task.title}"`,
       taskId: targetTask.id,
+      taskTitle: task.title,
     });
 
     return shared;
   }
 
+  /**
+   * Where the recipient wants shared tasks: the list set for this connection, else their
+   * default list for sharing, else their default list. A configured list that no longer
+   * exists (or isn't theirs) is skipped.
+   */
+  private async resolveTargetListId(userId: string, targetUserId: string): Promise<string | null> {
+    const reverseConnection = await this.connectionRepo.findBetween(targetUserId, userId);
+    const connectionListId = reverseConnection?.targetListId;
+    if (connectionListId && (await this.listRepo.findById(connectionListId, targetUserId))) {
+      return connectionListId;
+    }
+
+    const targetUser = await this.userRepo.findById(targetUserId);
+    const sharingListId = targetUser?.sharingDefaultListId;
+    if (sharingListId && (await this.listRepo.findById(sharingListId, targetUserId))) {
+      return sharingListId;
+    }
+
+    const defaultList = await this.listRepo.findDefault(targetUserId);
+    return defaultList?.id ?? null;
+  }
+
   async unshareTask(sharedTaskId: string, userId: string): Promise<void> {
     const sharedTask = await this.sharedTaskRepo.findById(sharedTaskId);
-    if (!sharedTask) throw new Error("Shared task not found");
+    if (!sharedTask) throw notFound("sharedTask");
 
     const sourceTask = await this.taskRepo.findById(sharedTask.sourceTaskId, userId);
-    if (!sourceTask) throw new Error("Not authorized to unshare this task");
+    if (!sourceTask) throw notFound("sharedTask");
 
     await this.sharedTaskRepo.delete(sharedTaskId);
   }
 
   async getShareInfo(taskId: string, userId: string): Promise<SharedTask[]> {
     const task = await this.taskRepo.findById(taskId, userId);
-    if (!task) throw new Error("Task not found");
+    if (!task) throw notFound("task");
 
     return this.sharedTaskRepo.findBySourceTask(taskId);
   }
 
   async getShareSource(taskId: string, userId: string): Promise<SharedTask | undefined> {
     const task = await this.taskRepo.findById(taskId, userId);
-    if (!task) throw new Error("Task not found");
+    if (!task) throw notFound("task");
 
     return this.sharedTaskRepo.findByTargetTask(taskId);
   }
 
-  async getTaskUnchecked(taskId: string): Promise<Task | undefined> {
-    return this.taskRepo.findByIdUnchecked(taskId);
+  /**
+   * The other side of a share, for a task the caller owns. Only what sharing needs is
+   * returned – the counterpart's notes, steps, tags or attachments are private to its owner.
+   */
+  async getSharedCopies(taskId: string, userId: string): Promise<SharedTaskCounterpart[]> {
+    const shares = await this.getShareInfo(taskId, userId);
+    const copies = await Promise.all(
+      shares.map((share) => this.toCounterpart(share, share.targetTaskId)),
+    );
+    return copies.filter((copy): copy is SharedTaskCounterpart => copy !== null);
+  }
+
+  async getSharedOriginal(taskId: string, userId: string): Promise<SharedTaskCounterpart | null> {
+    const share = await this.getShareSource(taskId, userId);
+    if (!share) return null;
+    return this.toCounterpart(share, share.sourceTaskId);
+  }
+
+  private async toCounterpart(
+    share: SharedTask,
+    counterpartTaskId: string,
+  ): Promise<SharedTaskCounterpart | null> {
+    const task = await this.taskRepo.findByIdUnchecked(counterpartTaskId);
+    if (!task) return null;
+    const user = await this.userRepo.findById(task.userId);
+    if (!user) return null;
+    return {
+      id: share.id,
+      createdAt: share.createdAt,
+      user: { id: user.id, name: user.name, email: user.email, image: user.image },
+      task: { id: task.id, title: task.title, isCompleted: task.isCompleted },
+    };
   }
 
   async syncSharedFields(taskId: string, updatedFields: Partial<Task>): Promise<void> {
@@ -106,13 +160,25 @@ export class TaskSharingService {
       const targetTask = await this.taskRepo.findByIdUnchecked(share.targetTaskId);
       if (!targetTask) continue;
 
-      await this.taskRepo.updateUnchecked(share.targetTaskId, changedSyncFields);
+      // Only what really differs – an update that merely repeats the current values
+      // neither writes nor notifies.
+      const changes: typeof changedSyncFields = {};
+      for (const field of SYNCED_FIELDS) {
+        if (
+          field in changedSyncFields &&
+          (changedSyncFields[field] ?? null) !== targetTask[field]
+        ) {
+          changes[field] = changedSyncFields[field] ?? null;
+        }
+      }
+      if (Object.keys(changes).length === 0) continue;
+
+      await this.taskRepo.updateUnchecked(share.targetTaskId, changes);
 
       await this.notificationSender.send(targetTask.userId, {
         type: "shared_field_changed",
-        title: "Shared task updated",
-        body: "A shared task's date was changed",
         taskId: share.targetTaskId,
+        taskTitle: targetTask.title,
       });
     }
   }
@@ -132,6 +198,9 @@ export class TaskSharingService {
     const sourceTask = await this.taskRepo.findByIdUnchecked(sourceTaskId);
     if (!sourceTask) return;
     if (!sourceTask.shareCompletionMode) return; // No rule configured
+    // A recurring task rolls to its next occurrence instead of being completed for good,
+    // so there is nothing to complete or move for everyone
+    if (sourceTask.recurrence) return;
 
     const mode = sourceTask.shareCompletionMode;
     const action = sourceTask.shareCompletionAction ?? "complete";
@@ -198,9 +267,8 @@ export class TaskSharingService {
 
       await this.notificationSender.send(targetTask.userId, {
         type: action === "completed" ? "owner_completed" : "owner_deleted",
-        title: action === "completed" ? "Shared task completed" : "Shared task deleted",
-        body: `The owner ${action} a shared task`,
         taskId: share.targetTaskId,
+        taskTitle: targetTask.title,
       });
     }
   }

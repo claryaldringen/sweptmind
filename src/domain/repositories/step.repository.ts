@@ -8,6 +8,8 @@ export interface IStepRepository {
   create(values: { id?: string; taskId: string; title: string; sortOrder: number }): Promise<Step>;
   update(id: string, data: Partial<Step>): Promise<Step>;
   delete(id: string): Promise<void>;
-  deleteMany(ids: string[]): Promise<void>;
-  updateSortOrder(id: string, sortOrder: number): Promise<void>;
+  /** Deletes the given steps in one statement – only those on tasks owned by the user. */
+  deleteMany(ids: string[], userId: string): Promise<void>;
+  /** Sets the sort order of steps of one task in one statement; steps of other tasks are ignored. */
+  reorder(taskId: string, items: { id: string; sortOrder: number }[]): Promise<void>;
 }

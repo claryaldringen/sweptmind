@@ -10,8 +10,9 @@
  */
 
 import { computeFirstOccurrence } from "./recurrence";
+import { dayBefore } from "./task-date";
 
-interface VisibilityTask {
+export interface VisibilityTask {
   dueDate: string | null;
   reminderAt: string | null;
   isCompleted: boolean;
@@ -20,55 +21,34 @@ interface VisibilityTask {
   blockedByTaskIsCompleted?: boolean | null;
 }
 
-/** Returns the YYYY-MM-DD date when the task should become visible, or null (always visible). */
-export function getVisibleDate(task: VisibilityTask, today?: string): string | null {
+/**
+ * Returns the YYYY-MM-DD date when the task should become visible, or null (always visible).
+ * `today` is the user's local date (YYYY-MM-DD) — never the server's UTC date.
+ */
+export function getVisibleDate(task: VisibilityTask, today: string): string | null {
   if (task.reminderAt) {
-    return task.reminderAt;
+    // A reminder is a day; a stray time (older API clients) must not hide the task on that day
+    return task.reminderAt.slice(0, 10);
   }
 
   // For recurring tasks with null or past dueDate, compute effective visible date
   if (task.recurrence) {
-    const todayStr = today ?? new Date().toISOString().slice(0, 10);
-    if (!task.dueDate || task.dueDate.slice(0, 10) < todayStr) {
-      const nextOccurrence = computeFirstOccurrence(task.recurrence, todayStr);
+    if (!task.dueDate || task.dueDate.slice(0, 10) < today) {
+      const nextOccurrence = computeFirstOccurrence(task.recurrence, today);
       if (nextOccurrence) return nextOccurrence;
     }
   }
 
-  if (!task.dueDate) {
-    return null;
-  }
-
-  if (task.dueDate.includes("T")) {
-    // Has time → visible the day before
-    const [year, month, day] = task.dueDate.split("T")[0].split("-").map(Number);
-    const date = new Date(year, month - 1, day - 1);
-    const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, "0");
-    const d = String(date.getDate()).padStart(2, "0");
-    return `${y}-${m}-${d}`;
-  }
-
-  // Date-only → visible on that day
-  return task.dueDate;
+  return computeDefaultReminder(task.dueDate);
 }
 
-/** Computes the default reminderAt from a dueDate. Called automatically when dueDate changes. */
+/**
+ * Computes the default reminderAt from a dueDate (called automatically when dueDate changes):
+ * a due date with a time shows the day before, a date-only one on that day.
+ */
 export function computeDefaultReminder(dueDate: string | null): string | null {
   if (!dueDate) return null;
-
-  if (dueDate.includes("T")) {
-    // Has time → day before
-    const [year, month, day] = dueDate.split("T")[0].split("-").map(Number);
-    const date = new Date(year, month - 1, day - 1);
-    const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, "0");
-    const d = String(date.getDate()).padStart(2, "0");
-    return `${y}-${m}-${d}`;
-  }
-
-  // Date-only → same day
-  return dueDate;
+  return dueDate.includes("T") ? dayBefore(dueDate) : dueDate;
 }
 
 function isBlocked(task: VisibilityTask): boolean {
@@ -91,15 +71,17 @@ export function compareFutureTasks(a: VisibilityTask, b: VisibilityTask): number
   return 0;
 }
 
-/** Returns true if the task should NOT be visible yet (it's a future task). */
-export function isFutureTask(task: VisibilityTask, today?: string): boolean {
+/**
+ * Returns true if the task should NOT be visible yet (it's a future task).
+ * `today` is the user's local date (YYYY-MM-DD) — never the server's UTC date.
+ */
+export function isFutureTask(task: VisibilityTask, today: string): boolean {
   if (task.isCompleted) return false;
 
   // Blocked by an incomplete task → future
   if (isBlocked(task)) return true;
 
-  const todayStr = today ?? new Date().toISOString().slice(0, 10);
-  const visibleDate = getVisibleDate(task, todayStr);
+  const visibleDate = getVisibleDate(task, today);
   if (!visibleDate) return false;
-  return visibleDate > todayStr;
+  return visibleDate > today;
 }

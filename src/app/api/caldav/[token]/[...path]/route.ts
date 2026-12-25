@@ -7,6 +7,41 @@ const handler = new CalDavHandler(services.calendar, repos.user);
 
 type Params = { params: Promise<{ token: string; path: string[] }> };
 
+/** One event is a few kB; a multiget REPORT lists hrefs. Anything bigger isn't a calendar client. */
+const MAX_PUT_BYTES = 256 * 1024;
+const MAX_REPORT_BYTES = 1024 * 1024;
+
+/** The request body as text, or null when it is larger than `maxBytes`. */
+async function readBody(request: NextRequest, maxBytes: number): Promise<string | null> {
+  if (Number(request.headers.get("content-length") ?? 0) > maxBytes) return null;
+  if (!request.body) return "";
+
+  // Content-Length can be missing or wrong → count what actually arrives
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    received += value.byteLength;
+    if (received > maxBytes) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf-8");
+}
+
+function uidFromFilename(filename: string): string {
+  const name = filename.replace(/\.ics$/, "");
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}
+
 async function handleRequest(request: NextRequest, context: Params) {
   const rateLimited = rateLimit(request, { maxRequests: 120 });
   if (rateLimited) return rateLimited;
@@ -20,7 +55,7 @@ async function handleRequest(request: NextRequest, context: Params) {
   const pathStr = "/" + path.join("/") + (lastSegment?.includes(".") ? "" : "/");
 
   if (method === "PROPFIND") {
-    const result = await handler.handlePropfind(token, pathStr);
+    const result = await handler.handlePropfind(token, pathStr, user);
     return new NextResponse(result.body, {
       status: result.status,
       headers: {
@@ -32,7 +67,8 @@ async function handleRequest(request: NextRequest, context: Params) {
 
   if (method === "REPORT" || method === "POST") {
     // CalDAV clients may use POST for REPORT in some cases
-    const body = await request.text();
+    const body = await readBody(request, MAX_REPORT_BYTES);
+    if (body === null) return new NextResponse("Payload Too Large", { status: 413 });
     if (body.includes("calendar-query") || body.includes("calendar-multiget")) {
       const result = await handler.handleReport(token, user, body);
       return new NextResponse(result.body, {
@@ -49,7 +85,7 @@ async function handleRequest(request: NextRequest, context: Params) {
   if (method === "GET") {
     const filename = path[path.length - 1];
     if (!filename?.endsWith(".ics")) return new NextResponse("Not Found", { status: 404 });
-    const icalUid = filename.replace(".ics", "");
+    const icalUid = uidFromFilename(filename);
     const result = await handler.handleGet(token, user, icalUid);
     if (result.status !== 200) return new NextResponse(result.body, { status: result.status });
     return new NextResponse(result.body, {
@@ -65,10 +101,13 @@ async function handleRequest(request: NextRequest, context: Params) {
   if (method === "PUT") {
     const filename = path[path.length - 1];
     if (!filename?.endsWith(".ics")) return new NextResponse("Bad Request", { status: 400 });
-    const icalUid = filename.replace(".ics", "");
-    const body = await request.text();
-    const ifMatch = request.headers.get("If-Match");
-    const result = await handler.handlePut(token, user, icalUid, body, ifMatch);
+    const icalUid = uidFromFilename(filename);
+    const body = await readBody(request, MAX_PUT_BYTES);
+    if (body === null) return new NextResponse("Payload Too Large", { status: 413 });
+    const result = await handler.handlePut(token, user, icalUid, body, {
+      ifMatch: request.headers.get("If-Match"),
+      ifNoneMatch: request.headers.get("If-None-Match"),
+    });
     return new NextResponse(result.body || null, {
       status: result.status,
       headers: result.etag ? { ETag: result.etag } : {},
@@ -79,7 +118,7 @@ async function handleRequest(request: NextRequest, context: Params) {
   if (method === "DELETE") {
     const filename = path[path.length - 1];
     if (!filename?.endsWith(".ics")) return new NextResponse("Not Found", { status: 404 });
-    const icalUid = filename.replace(".ics", "");
+    const icalUid = uidFromFilename(filename);
     const result = await handler.handleDelete(user, icalUid);
     return new NextResponse(null, { status: result.status });
   }

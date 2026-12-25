@@ -23,7 +23,6 @@ export const fr: Dictionary = {
     signUpSuccessLoginFailed:
       "Inscription réussie, mais la connexion a échoué. Essayez de vous connecter.",
     continueGoogle: "Continuer avec Google",
-    continueFacebook: "Continuer avec Facebook",
     forgotPassword: "Mot de passe oublié ?",
     forgotPasswordTitle: "Réinitialiser le mot de passe",
     forgotPasswordDescription:
@@ -45,6 +44,22 @@ export const fr: Dictionary = {
     invalidResetToken: "Lien de réinitialisation invalide ou expiré.",
     showPassword: "Afficher le mot de passe",
     hidePassword: "Masquer le mot de passe",
+    tooManyAttempts: "Trop de tentatives de connexion. Réessayez dans un moment.",
+  },
+  passwordReset: {
+    unavailable:
+      "La réinitialisation du mot de passe par e-mail n'est pas disponible pour le moment – l'envoi d'e-mails n'est pas configuré dans l'application. Si votre compte est lié à Google, connectez-vous avec Google.",
+    tooManyRequests: "Trop de demandes de réinitialisation du mot de passe. Réessayez plus tard.",
+    mailSubject: "Réinitialisation du mot de passe SweptMind",
+    mailIntro:
+      "Quelqu'un – très probablement vous – a demandé la réinitialisation du mot de passe de votre compte SweptMind.",
+    mailAction: "Définir un nouveau mot de passe",
+    mailExpiry: "Le lien est valable {minutes} minutes et ne peut être utilisé qu'une seule fois.",
+    mailIgnore:
+      "Si vous n'avez pas demandé cette réinitialisation, ignorez cet e-mail – rien n'a changé sur votre compte.",
+    mailNoPasswordBody:
+      "Quelqu'un – très probablement vous – a demandé la réinitialisation du mot de passe de votre compte SweptMind. Ce compte n'a toutefois pas de mot de passe – vous vous y connectez avec Google.",
+    mailNoPasswordAction: "Se connecter à SweptMind",
   },
   sidebar: {
     planned: "Planifié",
@@ -147,6 +162,8 @@ export const fr: Dictionary = {
     importError: "L'import a échoué. Vérifiez le format du fichier.",
     importEmpty: "Le fichier CSV ne contient aucune tâche.",
     importTaskCount: "{count} tâches",
+    importInvalidDates:
+      "La date de {count} tâches n'a pas pu être lue (par ex. « {example} ») – elles seront importées sans échéance.",
     importListCount: "{count} listes",
     importConfirm: "Importer",
     importing: "Import en cours...",
@@ -179,6 +196,9 @@ export const fr: Dictionary = {
     syncing: "Synchronisation… ({count})",
     syncError: "Échec de la synchronisation",
     pendingChanges: "{count} modifications en attente",
+    syncFailedChanges:
+      "Certaines modifications hors ligne n'ont pas pu être enregistrées ({count})",
+    syncFailedDismiss: "Fermer",
   },
   landing: {
     tagline:
@@ -354,6 +374,7 @@ export const fr: Dictionary = {
     revokeDescription:
       "Le jeton « {name} » sera définitivement supprimé. Tous les appareils qui l'utilisent seront déconnectés.",
     revoke: "Révoquer",
+    limitReached: "Vous avez déjà le nombre maximal de jetons ({max}). Révoquez-en un d'abord.",
   },
   donate: {
     title: "Soutenez SweptMind",
@@ -361,6 +382,8 @@ export const fr: Dictionary = {
     scan: "Scannez le code QR avec une application bancaire tchèque ou faites un virement vers l'IBAN ci-dessous. Vous choisissez le montant.",
     qrAlt: "Code QR pour un don à SweptMind",
     account: "Numéro de compte",
+    variableSymbol: "Symbole variable",
+    unavailable: "Les dons ne sont pas disponibles pour le moment. Réessayez plus tard.",
     menuItem: "Soutenir SweptMind",
   },
   nativeLogin: {
@@ -370,8 +393,26 @@ export const fr: Dictionary = {
     done: "C'est fait, retour à l'application SweptMind.",
     openApp: "Ouvrir SweptMind",
     expired: "La connexion a expiré. Réessayez depuis l'application.",
-    account: "Compte : {email}",
+    confirm: "Se connecter à l'application SweptMind en tant que {account} ?",
+    confirmHint:
+      "Ne continuez que si vous venez de lancer la connexion depuis l'application SweptMind sur cet appareil.",
+    continue: "Continuer",
+    cancel: "Annuler",
+    cancelled: "Connexion annulée. Vous pouvez fermer cette fenêtre.",
     otherAccount: "Utiliser un autre compte",
+  },
+  cliAuth: {
+    title: "Connexion à SweptMind CLI",
+    confirm: "Autoriser SweptMind CLI à accéder au compte {user} ?",
+    description:
+      "L'outil en ligne de commande de cet ordinateur aura accès à vos tâches et à vos listes. Ne continuez que si vous venez de lancer « sm login ». Vous pouvez révoquer l'accès à tout moment dans les Paramètres.",
+    authorize: "Autoriser",
+    authorizing: "Autorisation…",
+    cancel: "Annuler",
+    invalidRequest:
+      "Ce lien de connexion n'est pas valide. Relancez « sm login » dans le terminal.",
+    failed: "La connexion de la CLI a échoué, réessayez.",
+    redirecting: "C'est fait, retour au terminal…",
   },
   androidApp: {
     title: "Application Android",
@@ -484,10 +525,6 @@ export const fr: Dictionary = {
     currentPlan: "Formule actuelle",
     freePlan: "Gratuit",
     premiumPlan: "Premium",
-    monthlyPrice: "2 €/mois",
-    yearlyPrice: "20 €/an",
-    monthlyPriceCZK: "2 €",
-    yearlyPriceCZK: "20 €",
     yearlyDiscount: "2 mois offerts",
     upgrade: "Passer à Premium",
     manageSubscription: "Gérer l'abonnement",
@@ -496,7 +533,6 @@ export const fr: Dictionary = {
     attachments: "Pièces jointes",
     attachmentsDesc: "Joignez des fichiers à vos tâches (jusqu'à 10 Mo chacun, 1 Go au total)",
     payByCard: "Payer par carte",
-    payByTransfer: "Payer par virement",
     scanQR: "Scannez le QR code",
     scanQRDesc: "Scannez-le avec votre application bancaire pour payer",
     uploadFile: "Ajouter une pièce jointe",
@@ -505,21 +541,19 @@ export const fr: Dictionary = {
       "Voulez-vous vraiment supprimer cette pièce jointe ? Cette action est irréversible.",
     downloadFile: "Télécharger",
     premiumRequired: "Fonctionnalité Premium",
-    premiumRequiredDesc: "Passez à Premium pour envoyer et télécharger des pièces jointes",
-    premiumRequiredNativeDesc:
-      "L'envoi et le téléchargement de pièces jointes font partie de Premium.",
+    premiumRequiredDesc: "Passez à Premium pour envoyer des pièces jointes",
+    premiumRequiredNativeDesc: "L'envoi de pièces jointes fait partie de Premium.",
     storageUsed: "{used} utilisés sur {total}",
     fileTooLarge: "Fichier trop volumineux (10 Mo max.)",
     storageFull: "Limite de stockage atteinte (1 Go)",
+    fileTypeNotAllowed: "Ce type de fichier ne peut pas être envoyé",
+    uploadFailed: "Échec de l'envoi",
     dragDropHint: "Glissez des fichiers ici ou cliquez pour les envoyer",
     uploading: "Envoi...",
     monthly: "Mensuel",
     yearly: "Annuel",
-    checkoutSuccess: "Paiement réussi ! Premium est maintenant actif.",
-    checkoutCancel: "Le paiement a été annulé.",
     expiresOn: "Valable jusqu'au {date}",
     paymentMethodCard: "Carte",
-    paymentMethodBank: "Virement bancaire",
     activeSubscription: "Abonnement actif",
     redirecting: "Redirection...",
     closeQR: "Fermer",
@@ -528,6 +562,26 @@ export const fr: Dictionary = {
     paymentFound: "Paiement trouvé ! Premium est maintenant actif.",
     paymentNotFound: "Paiement pas encore reçu. Réessayez dans un instant.",
     nextCheckIn: "Prochaine vérification dans {seconds} s",
+    planMonth: "1 mois",
+    planYear: "1 an",
+    buy: "Continuer vers le paiement",
+    extend: "Prolonger Premium",
+    extendDesc:
+      "La nouvelle période commence à la fin de l'actuelle : payer en avance ne vous fait rien perdre.",
+    prepaidInfo:
+      "Un paiement unique par virement ou par carte. Rien n'est renouvelé automatiquement.",
+    paymentMethodPrepaid: "Prépayé",
+    renewsOn: "Renouvellement automatique le {date}",
+    paymentFailed:
+      "Le dernier paiement a échoué. Mettez votre carte à jour pour conserver Premium.",
+    pendingTitle: "En attente de votre paiement",
+    payableUntil: "à payer avant le {date}",
+    cancelPayment: "Annuler ce paiement",
+    qrAlt: "Code QR pour le virement",
+    account: "Numéro de compte",
+    variableSymbol: "Symbole variable",
+    amount: "Montant",
+    paymentError: "Une erreur s'est produite. Réessayez dans un instant.",
     aiAnalyzing: "Analyse...",
     aiNotActionable: "Cette tâche n'est pas une prochaine action concrète",
     aiSuggestion: "Suggestion de l'IA",
@@ -544,6 +598,10 @@ export const fr: Dictionary = {
     aiCallIntent: "Vous voulez peut-être appeler",
     aiCallIntentReason: "Raison :",
     aiCallIntentNoContacts: "Ouvrez les contacts de votre téléphone",
+    aiCallIntentFindNumber: "Trouver le numéro dans les contacts",
+    aiCallIntentContactsHint:
+      "SweptMind consulte les contacts de votre téléphone uniquement pour trouver le numéro. Vos contacts restent sur le téléphone : rien n'est envoyé.",
+    aiCallIntentNoMatch: "Personne de ce nom dans vos contacts",
     aiCallIntentCall: "Appeler",
     aiShoppingTitle: "Répartition de la liste de courses",
     aiShoppingApplyAll: "Tout déplacer",
@@ -640,6 +698,20 @@ export const fr: Dictionary = {
     completionActionMove: "déplacer vers une liste",
     completionSelectList: "Choisir une liste",
     completionNoRule: "aucune règle",
+    inviteSomeone: "Quelqu'un",
+    inviteSubtitle: "dans SweptMind",
+  },
+  shareNotifications: {
+    taskSharedTitle: "Nouvelle tâche partagée",
+    taskSharedBody: "Une tâche a été partagée avec vous : « {title} »",
+    taskUpdatedTitle: "Tâche partagée modifiée",
+    taskUpdatedBody: "L'échéance de « {title} » a changé",
+    ownerCompletedTitle: "Tâche partagée terminée",
+    ownerCompletedBody: "Le propriétaire a terminé « {title} »",
+    ownerDeletedTitle: "Tâche partagée supprimée",
+    ownerDeletedBody: "Le propriétaire a supprimé « {title} »",
+    inviteAcceptedTitle: "Invitation acceptée",
+    inviteAcceptedBody: "{name} a accepté votre invitation",
   },
   deleteAccount: {
     title: "Supprimer le compte",
@@ -676,5 +748,20 @@ export const fr: Dictionary = {
     noAccessBody:
       "Écrivez à {email} depuis l'adresse e-mail de votre compte. Nous supprimerons le compte sous 30 jours.",
     back: "Retour à SweptMind",
+  },
+  errors: {
+    unexpected: "Une erreur s'est produite. Réessayez.",
+    notFound: "Cet élément n'existe plus – il a peut-être été supprimé entre-temps.",
+    validation:
+      "La modification n'a pas pu être enregistrée – les données saisies ne sont pas valides.",
+    conflict: "Cette modification est impossible pour le moment. Rechargez la page et réessayez.",
+    dueDateEndBeforeStart: "La date de fin ne peut pas précéder la date de début.",
+    circularDependency:
+      "Les tâches s'attendraient mutuellement – cette dépendance ne peut pas être définie.",
+    inviteUsed: "Cette invitation a déjà été utilisée.",
+    inviteExpired: "Cette invitation a expiré.",
+    selfConnection: "Vous ne pouvez pas vous ajouter vous-même.",
+    alreadyConnected: "Cet utilisateur fait déjà partie de vos contacts.",
+    notConnected: "Cet utilisateur ne fait pas partie de vos contacts.",
   },
 };

@@ -1,18 +1,37 @@
-import { ApolloLink, HttpLink, Observable } from "@apollo/client";
+import { ApolloLink, HttpLink } from "@apollo/client";
 import { CombinedGraphQLErrors } from "@apollo/client/errors";
 import { ErrorLink } from "@apollo/client/link/error";
 import { RetryLink } from "@apollo/client/link/retry";
 import { ApolloClient, InMemoryCache } from "@apollo/client-integration-nextjs";
-import { persistCache } from "apollo3-cache-persist";
-import { print } from "graphql";
+import { createCachePersistence, createGateLink } from "./cache-persistence";
+import { registerClientData } from "./clear-client-data";
+import { reportDomainError } from "./domain-errors";
+import { shouldRetry } from "./errors";
+import { createOfflineLink } from "./offline-link";
 import { syncManager } from "./sync-manager";
 
-/** localStorage key of the persisted cache — the signed-in user's data for offline use */
-export const CACHE_KEY = "apollo-cache-persist";
+export { CACHE_KEY } from "./cache-persistence";
+
+let resolveCacheReady: () => void = () => {};
+const cacheReady = new Promise<void>((resolve) => {
+  resolveCacheReady = resolve;
+});
+
+/**
+ * Resolves once the browser client has its persisted cache back in memory.
+ * Queries that should paint from the cache wait for this (see AppDataProvider).
+ */
+export function whenCacheReady(): Promise<void> {
+  return cacheReady;
+}
 
 export function makeClient() {
-  const errorLink = new ErrorLink(({ error }) => {
+  const isBrowser = typeof window !== "undefined";
+
+  const errorLink = new ErrorLink(({ error, operation }) => {
     if (CombinedGraphQLErrors.is(error)) {
+      // A rejection with a code the user should hear about (toast, see DomainErrorToaster)
+      reportDomainError(error, operation);
       error.errors.forEach(({ message }) => {
         console.error(`[GraphQL error]: ${message}`);
       });
@@ -23,15 +42,7 @@ export function makeClient() {
 
   const retryLink = new RetryLink({
     delay: { initial: 1000, max: 10000, jitter: true },
-    attempts: {
-      max: 3,
-      retryIf: (error) => {
-        if (!error) return false;
-        const statusCode = (error as unknown as Record<string, unknown>).statusCode;
-        if (typeof statusCode === "number" && statusCode < 500) return false;
-        return true;
-      },
-    },
+    attempts: { max: 3, retryIf: shouldRetry },
   });
 
   const httpLink = new HttpLink({
@@ -39,46 +50,21 @@ export function makeClient() {
     fetchOptions: { cache: "default" },
   });
 
-  // Offline-aware link: queues mutations when offline
-  const offlineLink = new ApolloLink((operation, forward) => {
-    const definition = operation.query.definitions[0];
-    const isMutation =
-      definition.kind === "OperationDefinition" && definition.operation === "mutation";
-
-    if (!isMutation) return forward(operation);
-
-    if (!syncManager.online) {
-      // Offline: queue mutation for later replay
-      const documentStr = print(operation.query);
-      const operationName = operation.operationName || "UnknownMutation";
-      syncManager.enqueue(operationName, documentStr, operation.variables);
-
-      // Return empty success — optimistic cache updates already happened
-      return new Observable((observer) => {
-        observer.next({ data: null });
-        observer.complete();
-      });
-    }
-
-    // Online: forward normally
-    return forward(operation);
-  });
-
   const cache = new InMemoryCache();
 
-  // Synchronously restore cache from localStorage before any queries run
-  if (typeof window !== "undefined") {
-    try {
-      const data = localStorage.getItem(CACHE_KEY);
-      if (data) cache.restore(JSON.parse(data));
-    } catch {
-      /* corrupted cache — start fresh */
-    }
-  }
+  // The persisted cache is in IndexedDB, which can only be read asynchronously.
+  // Until it is back, requests wait at the gate link and AppDataProvider reports
+  // "loading" – the first paint shows the loading state for a few milliseconds
+  // instead of the app parsing megabytes of JSON from localStorage before it.
+  const persistence = isBrowser ? createCachePersistence(cache) : null;
+
+  const links: ApolloLink[] = [errorLink];
+  if (persistence) links.push(createGateLink(persistence.ready));
+  links.push(createOfflineLink(syncManager), retryLink, httpLink);
 
   const client = new ApolloClient({
     cache,
-    link: errorLink.concat(offlineLink).concat(retryLink).concat(httpLink),
+    link: ApolloLink.from(links),
     defaultOptions: {
       watchQuery: {
         fetchPolicy: "cache-first",
@@ -86,17 +72,23 @@ export function makeClient() {
     },
   });
 
-  // Attach client to sync manager for replay
-  syncManager.attach(client);
+  if (persistence) {
+    registerClientData({ client, persistence });
 
-  // Set up ongoing cache persistence to localStorage
-  if (typeof window !== "undefined") {
-    persistCache({
-      cache,
-      storage: window.localStorage,
-      key: CACHE_KEY,
-      maxSize: false,
-    }).catch(() => {});
+    // Clearing the store (account deletion, sign-out) must not leave its copy on the device
+    client.onClearStore(() => persistence.drop());
+
+    // Replay waits for the restored cache too (its requests pass the gate link)
+    syncManager.attach(client);
+
+    void persistence.ready.then(resolveCacheReady);
+
+    // The debounced write may not have happened yet when the tab is closed
+    const flush = () => void persistence.flush();
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") flush();
+    });
   }
 
   return client;

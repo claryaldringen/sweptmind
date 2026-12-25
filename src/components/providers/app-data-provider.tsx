@@ -8,10 +8,14 @@ import {
   useState,
   useCallback,
   useRef,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { gql } from "@apollo/client";
 import { useQuery, useApolloClient } from "@apollo/client/react";
+import { createLiveEntityList } from "@/lib/apollo/live-entities";
+import { useCacheReady, useSyncState } from "@/lib/apollo/provider";
+import { createRefetchThrottle } from "@/lib/apollo/refetch-throttle";
 import { detectTimeConflicts } from "@/lib/time-conflicts";
 import type { TaskStep, TaskTag, TaskLocationInfo as TaskLocation } from "@/components/tasks/types";
 
@@ -194,6 +198,19 @@ const GET_COMPLETED_TASKS = gql`
   }
 `;
 
+/** Reads one task out of the cache, with the task entity as the root (see live-entities) */
+const CACHED_TASK = gql`
+  ${APP_TASK_FIELDS}
+  query CachedTask {
+    ...AppTaskFields
+  }
+`;
+
+const COMPLETED_PAGE_SIZE = 10;
+
+/** Returning to the tab refetches the app data at most this often */
+const FOCUS_REFETCH_INTERVAL_MS = 60_000;
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -351,6 +368,10 @@ const AppDataContext = createContext<AppDataContextValue | null>(null);
 // ---------------------------------------------------------------------------
 
 export function AppDataProvider({ children }: { children: ReactNode }) {
+  // The persisted cache comes back from IndexedDB asynchronously. The query waits
+  // for it, so it starts from the cached data instead of an empty cache.
+  const cacheReady = useCacheReady();
+
   // Phase 1: metadata + active tasks (all non-completed)
   // cache-and-network: show cached data instantly + always fetch fresh from server.
   // nextFetchPolicy → cache-first after initial fetch so optimistic updates aren't
@@ -362,28 +383,74 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   } = useQuery<GetAppDataResult>(GET_APP_DATA, {
     fetchPolicy: "cache-and-network",
     nextFetchPolicy: "cache-first",
+    skip: !cacheReady,
   });
 
   // Phase 2: completed tasks (loaded after phase 1, paginated)
   const apolloClient = useApolloClient();
-  const [completedTasks, setCompletedTasks] = useState<AppTask[]>([]);
+  // The pages are loaded outside a watched query. `loadedCompleted` says which tasks were
+  // loaded and in what order; what is shown is read from the cache (`completedTasks`),
+  // so a completed task edited, deleted or un-completed changes here at once.
+  const [loadedCompleted, setCompletedTasks] = useState<AppTask[]>([]);
+  const liveCompleted = useMemo(
+    () => createLiveEntityList(apolloClient.cache, "Task", CACHED_TASK, loadedCompleted),
+    [apolloClient, loadedCompleted],
+  );
+  const completedTasks = useSyncExternalStore(
+    liveCompleted.subscribe,
+    liveCompleted.getSnapshot,
+    liveCompleted.getSnapshot,
+  );
   const [hasMoreCompleted, setHasMoreCompleted] = useState(true);
   const [completedLoaded, setCompletedLoaded] = useState(false);
   const completedLoadingRef = useRef(false);
+  const completedCountRef = useRef(0);
+  useEffect(() => {
+    completedCountRef.current = loadedCompleted.length;
+  }, [loadedCompleted.length]);
 
+  const [focusThrottle] = useState(() => createRefetchThrottle(FOCUS_REFETCH_INTERVAL_MS));
+
+  // The initial fetch counts: coming back to the tab right after it must not fetch again
+  useEffect(() => {
+    if (cacheReady) focusThrottle.mark();
+  }, [cacheReady, focusThrottle]);
+
+  // While offline changes wait to be sent, a refetch would paint the server state
+  // without them. The replay ends with its own refetch of all active queries.
+  const { pendingCount, syncState } = useSyncState();
+  const hasPendingChanges = pendingCount > 0;
+
+  /** Refetches phase 1, then drops cache entities of tasks that left the active set. */
+  const refreshAppData = useCallback(async () => {
+    if (hasPendingChanges) return;
+    focusThrottle.mark();
+    try {
+      await refetchAppData();
+      apolloClient.cache.gc();
+    } catch {
+      // Offline or server error – the cached data stays
+    }
+  }, [apolloClient, focusThrottle, hasPendingChanges, refetchAppData]);
+
+  /**
+   * Loads completed tasks from `offset`. With `replace` the loaded tasks are
+   * swapped for the result when it arrives (they stay on screen meanwhile).
+   */
   const loadCompletedTasks = useCallback(
-    async (offset: number) => {
+    async (offset: number, limit = COMPLETED_PAGE_SIZE, replace = false) => {
       if (completedLoadingRef.current) return;
       completedLoadingRef.current = true;
       try {
         const result = await apolloClient.query<GetCompletedTasksResult>({
           query: GET_COMPLETED_TASKS,
-          variables: { limit: 10, offset },
+          variables: { limit, offset },
           fetchPolicy: "network-only",
         });
         const { data } = result;
         if (!data) return;
         setCompletedTasks((prev) => {
+          if (replace) return data.completedTasks.tasks;
           const existingIds = new Set(prev.map((t) => t.id));
           const newTasks = data.completedTasks.tasks.filter((t) => !existingIds.has(t.id));
           return [...prev, ...newTasks];
@@ -404,11 +471,18 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     }
   }, [appData, completedLoaded, loadCompletedTasks]);
 
-  // Fetch more completed tasks (for infinite scroll)
+  // Fetch more completed tasks (for infinite scroll). The next page starts after the
+  // loaded tasks that are still completed: one deleted or un-completed since is no longer
+  // in the server's list, and counting it would skip a task. (Starting too early is
+  // harmless – tasks already loaded are not added twice.)
+  const stillCompletedCount = useMemo(
+    () => completedTasks.filter((t) => t.isCompleted).length,
+    [completedTasks],
+  );
   const fetchMoreCompleted = useCallback(() => {
     if (!hasMoreCompleted) return;
-    loadCompletedTasks(completedTasks.length);
-  }, [hasMoreCompleted, completedTasks.length, loadCompletedTasks]);
+    loadCompletedTasks(stillCompletedCount);
+  }, [hasMoreCompleted, stillCompletedCount, loadCompletedTasks]);
 
   // Merge active + completed into a single array
   const allTasks = useMemo(() => {
@@ -432,23 +506,41 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     return result;
   }, [appData?.activeTasks, completedTasks]);
 
+  // Explicit refresh: the completed pages loaded so far are refreshed in one
+  // request and stay visible until it returns – no drop and page-by-page reload.
   const refetch = useCallback(() => {
-    refetchAppData();
-    setCompletedTasks([]);
-    setCompletedLoaded(false);
-    setHasMoreCompleted(true);
-  }, [refetchAppData]);
+    void refreshAppData();
+    const loadedCount = Math.max(COMPLETED_PAGE_SIZE, completedCountRef.current);
+    loadCompletedTasks(0, loadedCount, true).catch(() => {
+      // Offline – keep what is loaded
+    });
+  }, [refreshAppData, loadCompletedTasks]);
 
-  // Refetch when user returns to the tab (replaces cache-and-network background fetches)
+  // The replay of offline changes ends with a refetch of the active set, which no longer
+  // has the tasks completed offline. Reload the completed pages too, or those tasks would
+  // be in neither and vanish from "Completed" until the next reload.
+  const previousSyncState = useRef(syncState);
+  useEffect(() => {
+    const replayFinished = previousSyncState.current === "syncing" && syncState === "idle";
+    previousSyncState.current = syncState;
+    if (!replayFinished || !completedLoaded) return;
+    const loadedCount = Math.max(COMPLETED_PAGE_SIZE, completedCountRef.current);
+    loadCompletedTasks(0, loadedCount, true).catch(() => {
+      // Offline again – keep what is loaded
+    });
+  }, [syncState, completedLoaded, loadCompletedTasks]);
+
+  // Refetch when user returns to the tab (replaces cache-and-network background fetches),
+  // throttled: switching tabs back and forth must not reload everything each time
   useEffect(() => {
     function handleVisibilityChange() {
-      if (document.visibilityState === "visible") {
-        refetchAppData();
+      if (document.visibilityState === "visible" && cacheReady && focusThrottle.shouldRun()) {
+        void refreshAppData();
       }
     }
     document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
-  }, [refetchAppData]);
+  }, [cacheReady, focusThrottle, refreshAppData]);
 
   const conflictingTaskIds = useMemo(() => detectTimeConflicts(allTasks), [allTasks]);
 
@@ -458,7 +550,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       allTasks,
       tags: appData?.tags ?? [],
       locations: appData?.locations ?? [],
-      loading: appLoading && !appData,
+      loading: !cacheReady || (appLoading && !appData),
       completedTasksLoaded: completedLoaded,
       hasMoreCompleted,
       fetchMoreCompleted,
@@ -468,6 +560,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     [
       appData,
       allTasks,
+      cacheReady,
       appLoading,
       completedLoaded,
       hasMoreCompleted,

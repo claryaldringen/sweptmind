@@ -24,7 +24,8 @@ export class ListGroupService {
   }
 
   async delete(id: string, userId: string): Promise<boolean> {
-    await this.listRepo.ungroupByGroupId(id);
+    // Both statements are scoped to the user, so someone else's group id changes nothing.
+    await this.listRepo.ungroupByGroupId(id, userId);
     await this.groupRepo.delete(id, userId);
     return true;
   }

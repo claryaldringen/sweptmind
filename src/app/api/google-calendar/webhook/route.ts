@@ -3,6 +3,7 @@ import { services } from "@/infrastructure/container";
 import { db } from "@/server/db";
 import * as schema from "@/server/db/schema/auth";
 import { eq } from "drizzle-orm";
+import { safeEqual } from "@/lib/safe-compare";
 import { computeChannelToken, describePullStats } from "@/domain/services/google-calendar.service";
 
 export async function POST(req: NextRequest) {
@@ -17,7 +18,7 @@ export async function POST(req: NextRequest) {
 
   // Verify the channel token (HMAC of channelId) to prevent spoofed webhooks
   const expectedToken = computeChannelToken(channelId);
-  if (channelToken !== expectedToken) {
+  if (!channelToken || !safeEqual(channelToken, expectedToken)) {
     console.warn(`[gcal] webhook with invalid token, channel ${channelId}`);
     return NextResponse.json({ error: "Invalid channel token" }, { status: 403 });
   }
@@ -34,8 +35,8 @@ export async function POST(req: NextRequest) {
   });
 
   if (!user) {
-    // Expected until a renewed channel's predecessor expires — renewal can't stop it
-    // (its resourceId isn't stored)
+    // A channel that was replaced or disconnected and couldn't be stopped — it expires
+    // on its own
     console.warn(`[gcal] webhook for unknown channel ${channelId}`);
     return NextResponse.json({ error: "Unknown channel" }, { status: 404 });
   }
@@ -48,6 +49,8 @@ export async function POST(req: NextRequest) {
         `(${Date.now() - startedAt} ms)`,
     );
   } catch (error) {
+    // Still 200: Google would only repeat the notification. Nothing is lost — the sync
+    // token wasn't moved, and the sync cron pulls again.
     console.error(`[gcal] pull failed for user ${user.id}:`, error);
   }
 

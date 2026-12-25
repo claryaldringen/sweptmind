@@ -9,10 +9,12 @@ import { DrizzleTagRepository } from "./persistence/drizzle-tag.repository";
 import { DrizzleLocationRepository } from "./persistence/drizzle-location.repository";
 import { DrizzleCalendarSyncRepository } from "./persistence/drizzle-calendar-sync.repository";
 import { DrizzleSubscriptionRepository } from "./persistence/drizzle-subscription.repository";
+import { DrizzlePaymentRequestRepository } from "./persistence/drizzle-payment-request.repository";
 import { DrizzleAttachmentRepository } from "./persistence/drizzle-attachment.repository";
 import { DrizzleTaskAiAnalysisRepository } from "./persistence/drizzle-task-ai-analysis.repository";
 import { DrizzlePushSubscriptionRepository } from "./persistence/drizzle-push-subscription.repository";
 import { DrizzleAiUsageRepository } from "./persistence/drizzle-ai-usage.repository";
+import { DrizzleAiContextRepository } from "./persistence/drizzle-ai-context.repository";
 import { DrizzleConnectionInviteRepository } from "./persistence/drizzle-connection-invite.repository";
 import { DrizzleUserConnectionRepository } from "./persistence/drizzle-user-connection.repository";
 import { DrizzleSharedTaskRepository } from "./persistence/drizzle-shared-task.repository";
@@ -22,8 +24,10 @@ import { TaskReminderJob } from "./notification/task-reminder-job";
 import { MissedRecurrenceJob } from "./recurrence/missed-recurrence-job";
 import { OpenAiCompatibleProvider } from "./llm/openai-compatible-provider";
 import { StripePaymentGateway } from "./payment/stripe-payment-gateway";
-import { QrCodeGenerator } from "./payment/qrcode-generator";
-import { FioBankGateway } from "./fio/fio-bank-gateway";
+import { readUctarnaConfig } from "./payment/uctarna-config";
+import { UctarnaPaymentRequestGateway } from "./payment/uctarna-payment-request-gateway";
+import { SmtpMailer } from "./mail/smtp-mailer";
+import { composePasswordResetMail } from "./mail/password-reset-mail";
 import { LocalFilesystemBlobStorage } from "./blob/local-filesystem-blob-storage";
 import { TaskService } from "@/domain/services/task.service";
 import { ListService } from "@/domain/services/list.service";
@@ -46,7 +50,13 @@ import { ConnectionService } from "@/domain/services/connection.service";
 import { TaskSharingService } from "@/domain/services/task-sharing.service";
 import { ApiTokenService } from "@/domain/services/api-token.service";
 import { AccountService } from "@/domain/services/account.service";
+import { PasswordResetService } from "@/domain/services/password-reset.service";
+import { publicBaseUrl } from "@/lib/public-url";
+import { DrizzlePasswordResetTokenRepository } from "./persistence/drizzle-password-reset-token.repository";
 import { DrizzleApiTokenRepository } from "./persistence/drizzle-api-token.repository";
+import { IdempotencyService } from "@/domain/services/idempotency.service";
+import { DrizzleIdempotencyRepository } from "./persistence/drizzle-idempotency.repository";
+import { DrizzleTaskOwnershipRepository } from "./persistence/drizzle-task-ownership.repository";
 import * as googleCalendarClient from "./google-calendar/google-calendar-client";
 
 const taskRepo = new DrizzleTaskRepository(db);
@@ -58,31 +68,40 @@ const tagRepo = new DrizzleTagRepository(db);
 const locationRepo = new DrizzleLocationRepository(db);
 const calendarSyncRepo = new DrizzleCalendarSyncRepository(db);
 const subscriptionRepo = new DrizzleSubscriptionRepository(db);
+const paymentRequestRepo = new DrizzlePaymentRequestRepository(db);
 const attachmentRepo = new DrizzleAttachmentRepository(db);
 const aiAnalysisRepo = new DrizzleTaskAiAnalysisRepository(db);
 const aiUsageRepo = new DrizzleAiUsageRepository(db);
+const aiContextRepo = new DrizzleAiContextRepository(db);
 const pushSubRepo = new DrizzlePushSubscriptionRepository(db);
 
 const connectionInviteRepo = new DrizzleConnectionInviteRepository(db);
 const userConnectionRepo = new DrizzleUserConnectionRepository(db);
 const sharedTaskRepo = new DrizzleSharedTaskRepository(db);
 const apiTokenRepo = new DrizzleApiTokenRepository(db);
+const idempotencyRepo = new DrizzleIdempotencyRepository(db);
+const taskOwnershipRepo = new DrizzleTaskOwnershipRepository(db);
+const passwordResetTokenRepo = new DrizzlePasswordResetTokenRepository(db);
 const pushDispatcher = new PushDispatcher(pushSubRepo);
-const notificationSender = new PushNotificationSender(pushSubRepo, pushDispatcher);
+const notificationSender = new PushNotificationSender(pushSubRepo, pushDispatcher, userRepo);
 export const taskReminderJob = new TaskReminderJob(db, pushDispatcher);
 
 const llmProvider = new OpenAiCompatibleProvider();
 const uploadsPath = process.env.UPLOADS_PATH ?? "/opt/sweptmind-uploads";
 export const blobStorage = new LocalFilesystemBlobStorage(uploadsPath);
-const paymentGateway = new StripePaymentGateway(
+// Stripe only serves the subscriptions sold before payments moved to Účtárna
+export const stripeGateway = new StripePaymentGateway(
   process.env.STRIPE_SECRET_KEY ?? "",
-  process.env.STRIPE_PRICE_MONTHLY_ID ?? "",
-  process.env.STRIPE_PRICE_YEARLY_ID ?? "",
+  process.env.STRIPE_WEBHOOK_SECRET ?? "",
 );
-const qrGenerator = new QrCodeGenerator();
-const fioBankGateway = process.env.FIO_API_TOKEN
-  ? new FioBankGateway(process.env.FIO_API_TOKEN)
+// null = Účtárna isn't configured: nothing can be bought or donated, everything else works
+export const uctarnaConfig = readUctarnaConfig();
+const paymentRequestGateway = uctarnaConfig
+  ? new UctarnaPaymentRequestGateway(uctarnaConfig)
   : null;
+
+// Reads SMTP_* and MAIL_FROM on first use; without them it reports "not configured"
+const mailer = new SmtpMailer();
 
 const bcryptHasher: IPasswordHasher = {
   hash: (password) => hash(password, 12),
@@ -106,6 +125,14 @@ const taskSharingService = new TaskSharingService(
   notificationSender,
 );
 
+const subscriptionService = new SubscriptionService(subscriptionRepo);
+const attachmentService = new AttachmentService(
+  attachmentRepo,
+  taskRepo,
+  subscriptionService,
+  blobStorage,
+);
+
 const taskService = new TaskService(
   taskRepo,
   listRepo,
@@ -114,6 +141,8 @@ const taskService = new TaskService(
   taskSharingService,
   tagRepo,
   userRepo,
+  locationRepo,
+  attachmentService,
 );
 
 export const missedRecurrenceJob = new MissedRecurrenceJob(db, taskService);
@@ -127,6 +156,7 @@ export const repos = {
   location: locationRepo,
   calendarSync: calendarSyncRepo,
   subscription: subscriptionRepo,
+  paymentRequest: paymentRequestRepo,
   attachment: attachmentRepo,
   aiAnalysis: aiAnalysisRepo,
   pushSubscription: pushSubRepo,
@@ -135,19 +165,25 @@ export const repos = {
   userConnection: userConnectionRepo,
   sharedTask: sharedTaskRepo,
   apiToken: apiTokenRepo,
+  taskOwnership: taskOwnershipRepo,
 };
 
 export type Repos = typeof repos;
 
-const subscriptionService = new SubscriptionService(subscriptionRepo);
+const paymentService = new PaymentService(
+  paymentRequestGateway,
+  paymentRequestRepo,
+  subscriptionRepo,
+  stripeGateway,
+);
 
 export const services = {
   task: taskService,
   googleCalendar: googleCalendarService,
-  list: new ListService(listRepo),
+  list: new ListService(listRepo, groupRepo, locationRepo, taskRepo, attachmentService),
   step: new StepService(stepRepo, taskRepo),
   listGroup: new ListGroupService(groupRepo, listRepo),
-  tag: new TagService(tagRepo, taskRepo),
+  tag: new TagService(tagRepo, taskRepo, locationRepo),
   location: new LocationService(locationRepo),
   locationReminder: new LocationReminderService(
     taskRepo,
@@ -158,17 +194,19 @@ export const services = {
   ),
   calendar: new CalendarService(calendarSyncRepo, taskRepo),
   auth: new AuthService(userRepo, bcryptHasher),
-  user: new UserService(userRepo),
+  passwordReset: new PasswordResetService({
+    users: userRepo,
+    tokens: passwordResetTokenRepo,
+    hasher: bcryptHasher,
+    mailer,
+    composeMail: composePasswordResetMail,
+    getBaseUrl: publicBaseUrl,
+  }),
+  user: new UserService(userRepo, listRepo),
   onboarding: new OnboardingService(listRepo, locationRepo, userRepo),
   subscription: subscriptionService,
-  attachment: new AttachmentService(attachmentRepo, taskRepo, subscriptionService, blobStorage),
-  payment: new PaymentService(
-    paymentGateway,
-    qrGenerator,
-    subscriptionRepo,
-    fioBankGateway,
-    subscriptionService,
-  ),
+  attachment: attachmentService,
+  payment: paymentService,
   ai: new AiService(
     aiAnalysisRepo,
     taskRepo,
@@ -178,22 +216,26 @@ export const services = {
     userRepo,
     aiUsageRepo,
     stepRepo,
+    aiContextRepo,
   ),
   pushSubscription: new PushSubscriptionService(pushSubRepo),
   connection: new ConnectionService(
     connectionInviteRepo,
     userConnectionRepo,
     listRepo,
+    userRepo,
     notificationSender,
   ),
   taskSharing: taskSharingService,
   apiToken: new ApiTokenService(apiTokenRepo),
+  idempotency: new IdempotencyService(idempotencyRepo),
   account: new AccountService(
     userRepo,
     subscriptionRepo,
-    paymentGateway,
+    stripeGateway,
     attachmentRepo,
     blobStorage,
+    paymentService,
   ),
 };
 

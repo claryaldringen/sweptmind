@@ -463,7 +463,7 @@ export async function startMcpServer(): Promise<void> {
       connectedUserId: z.string().describe("Connected user ID"),
     },
     async ({ connectedUserId }) => {
-      return callGql(`mutation($connectedUserId: ID!) { disconnect(connectedUserId: $connectedUserId) }`, { connectedUserId });
+      return callGql(`mutation($connectedUserId: String!) { disconnect(connectedUserId: $connectedUserId) }`, { connectedUserId });
     },
   );
 

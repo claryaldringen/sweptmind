@@ -69,3 +69,5 @@ export interface Contact {
   name: string;
   phones: string[];
 }
+
+export type ContactsPermissionStatus = "granted" | "denied" | "prompt";

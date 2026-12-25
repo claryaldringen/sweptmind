@@ -3,6 +3,7 @@ import {
   buildGeofenceRegistrations,
   formatGeofenceBody,
   MAX_GEOFENCES,
+  resolveTaskPlaces,
   type GeofenceLocatable,
   type GeofenceLocation,
   type GeofenceTask,
@@ -149,5 +150,41 @@ describe("formatGeofenceBody", () => {
 
   it("zbytek nad tři názvy shrne počtem", () => {
     expect(formatGeofenceBody(["A", "B", "C", "D", "E"], andMore)).toBe("A, B, C +2");
+  });
+});
+
+describe("resolveTaskPlaces – poloměr podle toho, odkud místo pochází", () => {
+  const locationsById = new Map([shop, office].map((l) => [l.id, l]));
+  const resolve = (t: GeofenceTask, lists: GeofenceLocatable[], tags: GeofenceLocatable[] = []) =>
+    resolveTaskPlaces(
+      t,
+      new Map(lists.map((l) => [l.id, l])),
+      new Map(tags.map((tg) => [tg.id, tg])),
+      locationsById,
+    ).map(({ location, radiusKm }) => [location.id, radiusKm]);
+
+  it("místo ze seznamu bere poloměr seznamu, ne úkolu ani výchozí", () => {
+    const lists = [place({ locationId: "shop", locationRadius: 3 })];
+    expect(resolve(task({ locationRadius: 9 }), lists)).toEqual([["shop", 3]]);
+  });
+
+  it("vlastní místo úkolu bere poloměr úkolu", () => {
+    expect(resolve(task({ locationId: "office", locationRadius: 2 }), [place({})])).toEqual([
+      ["office", 2],
+    ]);
+  });
+
+  it("bez nastaveného poloměru platí poloměr místa", () => {
+    const lists = [place({ locationId: "shop" })];
+    const tags = [place({ id: "tag", locationId: "office", locationRadius: 7 })];
+    expect(resolve(task({ locationId: "office", tags: [{ id: "tag" }] }), lists, tags)).toEqual([
+      ["office", 0.5],
+      ["shop", 0.5],
+      ["office", 7],
+    ]);
+  });
+
+  it("neznámé místo přeskočí", () => {
+    expect(resolve(task({ locationId: "gone" }), [place({})])).toEqual([]);
   });
 });

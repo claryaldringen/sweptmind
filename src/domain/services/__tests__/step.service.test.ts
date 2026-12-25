@@ -55,7 +55,7 @@ function makeStepRepo(overrides: Partial<IStepRepository> = {}): IStepRepository
     update: vi.fn(),
     delete: vi.fn(),
     deleteMany: vi.fn(),
-    updateSortOrder: vi.fn(),
+    reorder: vi.fn(),
     ...overrides,
   };
 }
@@ -210,17 +210,18 @@ describe("StepService", () => {
   });
 
   describe("reorder", () => {
-    it("aktualizuje sortOrder pro každou položku", async () => {
+    it("pošle všechny položky jedním voláním omezeným na ověřený úkol", async () => {
       vi.mocked(taskRepo.findById).mockResolvedValue(makeTask({ id: "task-1", userId: "user-1" }));
-
-      await service.reorder("user-1", "task-1", [
+      const items = [
         { id: "step-a", sortOrder: 1 },
         { id: "step-b", sortOrder: 0 },
-      ]);
+      ];
 
-      expect(stepRepo.updateSortOrder).toHaveBeenCalledTimes(2);
-      expect(stepRepo.updateSortOrder).toHaveBeenCalledWith("step-a", 1);
-      expect(stepRepo.updateSortOrder).toHaveBeenCalledWith("step-b", 0);
+      await service.reorder("user-1", "task-1", items);
+
+      // Repozitář mění jen kroky úkolu task-1 – id kroků z cizích úkolů se ignorují
+      expect(stepRepo.reorder).toHaveBeenCalledTimes(1);
+      expect(stepRepo.reorder).toHaveBeenCalledWith("task-1", items);
     });
 
     it("vyhodí chybu pokud task nepatří uživateli", async () => {
@@ -229,6 +230,20 @@ describe("StepService", () => {
       await expect(
         service.reorder("user-1", "task-1", [{ id: "step-a", sortOrder: 0 }]),
       ).rejects.toThrow("Task not found");
+      expect(stepRepo.reorder).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("deleteMany", () => {
+    it("smaže kroky jedním dotazem omezeným na úkoly uživatele", async () => {
+      const result = await service.deleteMany("user-1", ["step-a", "step-b", "step-c"]);
+
+      expect(stepRepo.deleteMany).toHaveBeenCalledTimes(1);
+      expect(stepRepo.deleteMany).toHaveBeenCalledWith(["step-a", "step-b", "step-c"], "user-1");
+      // Žádné dotazy po jednom kroku
+      expect(stepRepo.findById).not.toHaveBeenCalled();
+      expect(taskRepo.findById).not.toHaveBeenCalled();
+      expect(result).toBe(true);
     });
   });
 

@@ -11,7 +11,20 @@ import { OAuthButtons } from "./oauth-buttons";
 import { loginSchema } from "@/lib/validators";
 import { useTranslations } from "@/lib/i18n";
 
-export function LoginForm() {
+/**
+ * @param callbackUrl where to go after signing in — a path on this site, validated by the page
+ * @param passwordResetAvailable false hides "forgot password" – the server can't send e-mail
+ * @param passwordWasReset the visitor has just set a new password; confirm it
+ */
+export function LoginForm({
+  callbackUrl,
+  passwordResetAvailable = false,
+  passwordWasReset = false,
+}: {
+  callbackUrl?: string;
+  passwordResetAvailable?: boolean;
+  passwordWasReset?: boolean;
+}) {
   const router = useRouter();
   const { t } = useTranslations();
   const [error, setError] = useState<string | null>(null);
@@ -44,12 +57,14 @@ export function LoginForm() {
       });
 
       if (result?.error) {
-        setError(t("auth.invalidCredentials"));
+        setError(
+          result.code === "rate_limited" ? t("auth.tooManyAttempts") : t("auth.invalidCredentials"),
+        );
         setLoading(false);
         return;
       }
 
-      router.push("/planned");
+      router.push(callbackUrl ?? "/planned");
       router.refresh();
     } catch {
       setError(t("common.errorDescription"));
@@ -61,8 +76,17 @@ export function LoginForm() {
     <>
       <h1 className="mb-8 text-center text-[32px] font-bold">{t("auth.signIn")}</h1>
 
+      {passwordWasReset && (
+        <div
+          role="status"
+          className="mb-6 rounded-lg bg-emerald-600/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-400"
+        >
+          {t("auth.passwordResetSuccess")}
+        </div>
+      )}
+
       <div className="space-y-3">
-        <OAuthButtons />
+        <OAuthButtons callbackUrl={callbackUrl} />
       </div>
 
       <div className="relative my-7">
@@ -100,12 +124,14 @@ export function LoginForm() {
             <label htmlFor="password" className="text-sm font-medium">
               {t("auth.password")}
             </label>
-            <Link
-              href="/forgot-password"
-              className="text-muted-foreground hover:text-foreground text-xs transition-colors"
-            >
-              {t("auth.forgotPassword")}
-            </Link>
+            {passwordResetAvailable && (
+              <Link
+                href="/forgot-password"
+                className="text-muted-foreground hover:text-foreground text-xs transition-colors"
+              >
+                {t("auth.forgotPassword")}
+              </Link>
+            )}
           </div>
           <div className="relative">
             <Input

@@ -1,5 +1,6 @@
 "use client";
 
+import { memo, useMemo } from "react";
 import { useDraggable } from "@dnd-kit/core";
 import { TaskItem } from "./task-item";
 import type { Task } from "./types";
@@ -7,18 +8,16 @@ import type { Task } from "./types";
 interface DraggableTaskItemProps {
   task: Task;
   showListName?: boolean;
-  analyzingTaskIds?: Set<string>;
+  isAnalyzing?: boolean;
 }
 
-export function DraggableTaskItem({
+export const DraggableTaskItem = memo(function DraggableTaskItem({
   task,
   showListName,
-  analyzingTaskIds,
+  isAnalyzing,
 }: DraggableTaskItemProps) {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
-    id: task.id,
-    data: { type: "task", title: task.title },
-  });
+  const data = useMemo(() => ({ type: "task", title: task.title }), [task.title]);
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: task.id, data });
 
   return (
     <div
@@ -28,7 +27,7 @@ export function DraggableTaskItem({
       {...listeners}
       className={isDragging ? "cursor-grabbing" : "cursor-grab"}
     >
-      <TaskItem task={task} showListName={showListName} analyzingTaskIds={analyzingTaskIds} />
+      <TaskItem task={task} showListName={showListName} isAnalyzing={isAnalyzing} />
     </div>
   );
-}
+});

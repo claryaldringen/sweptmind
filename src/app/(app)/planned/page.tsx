@@ -6,10 +6,10 @@ import { AlertTriangle, ArrowLeft, CalendarDays } from "lucide-react";
 import { useSidebarContext } from "@/components/layout/app-shell";
 import { Button } from "@/components/ui/button";
 import { DraggableTaskItem } from "@/components/tasks/draggable-task-item";
+import { TaskListScope } from "@/components/tasks/task-list-scope";
 import { ResizableTaskLayout } from "@/components/layout/resizable-task-layout";
 import { useTranslations } from "@/lib/i18n";
 import { useAppData, type AppTask } from "@/components/providers/app-data-provider";
-import { TaskSelectionProvider } from "@/components/providers/task-selection-provider";
 import { useToday } from "@/hooks/use-today";
 
 type GroupKey = "overdue" | "today" | "tomorrow" | "thisWeek" | "later";
@@ -132,7 +132,7 @@ export default function PlannedPage() {
             <div className="text-muted-foreground animate-pulse">{t("common.loading")}</div>
           </div>
         ) : (
-          <TaskSelectionProvider taskIds={taskIds}>
+          <TaskListScope taskIds={taskIds}>
             <div className="flex-1 overflow-auto">
               {GROUP_ORDER.map((key) => {
                 const items = groups.get(key) ?? [];
@@ -166,7 +166,7 @@ export default function PlannedPage() {
                 </div>
               )}
             </div>
-          </TaskSelectionProvider>
+          </TaskListScope>
         )}
       </div>
     </ResizableTaskLayout>

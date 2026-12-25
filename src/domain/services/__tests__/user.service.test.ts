@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { UserService } from "../user.service";
 import type { IUserRepository } from "../../repositories/user.repository";
+import type { IListRepository } from "../../repositories/list.repository";
 import type { User } from "../../entities/user";
 
 function makeUser(overrides: Partial<User> = {}): User {
@@ -49,9 +50,6 @@ function makeUserRepo(overrides: Partial<IUserRepository> = {}): IUserRepository
     getCalendarTargetListId: vi.fn(),
     updateOnboardingCompleted: vi.fn(),
     updatePassword: vi.fn(),
-    createPasswordResetToken: vi.fn(),
-    validatePasswordResetToken: vi.fn(),
-    deletePasswordResetToken: vi.fn(),
     updateAiEnabled: vi.fn(),
     updateClientSettings: vi.fn(),
     updateLlmModel: vi.fn(),
@@ -74,11 +72,43 @@ function makeUserRepo(overrides: Partial<IUserRepository> = {}): IUserRepository
 
 describe("UserService", () => {
   let userRepo: IUserRepository;
+  let listRepo: { findById: ReturnType<typeof vi.fn> };
   let service: UserService;
 
   beforeEach(() => {
     userRepo = makeUserRepo();
-    service = new UserService(userRepo);
+    // Výchozí stav: seznam patří uživateli
+    listRepo = { findById: vi.fn().mockResolvedValue({ id: "list-1", userId: "user-1" }) };
+    service = new UserService(userRepo, listRepo as unknown as IListRepository);
+  });
+
+  describe("cílové seznamy (kalendář, Google kalendář, sdílení)", () => {
+    const setters = [
+      ["updateCalendarTargetListId", "updateCalendarTargetListId"],
+      ["updateGoogleCalendarTargetListId", "updateGoogleCalendarTargetListId"],
+      ["updateSharingDefaultList", "updateSharingDefaultList"],
+    ] as const;
+
+    it.each(setters)("%s uloží vlastní seznam", async (method, repoMethod) => {
+      await service[method]("user-1", "list-1");
+
+      expect(listRepo.findById).toHaveBeenCalledWith("list-1", "user-1");
+      expect(userRepo[repoMethod]).toHaveBeenCalledWith("user-1", "list-1");
+    });
+
+    it.each(setters)("%s odmítne cizí seznam", async (method, repoMethod) => {
+      listRepo.findById.mockResolvedValue(undefined);
+
+      await expect(service[method]("user-1", "foreign-list")).rejects.toThrow("List not found");
+      expect(userRepo[repoMethod]).not.toHaveBeenCalled();
+    });
+
+    it.each(setters)("%s s null nastavení zruší bez ověřování", async (method, repoMethod) => {
+      await service[method]("user-1", null);
+
+      expect(listRepo.findById).not.toHaveBeenCalled();
+      expect(userRepo[repoMethod]).toHaveBeenCalledWith("user-1", null);
+    });
   });
 
   describe("getById", () => {

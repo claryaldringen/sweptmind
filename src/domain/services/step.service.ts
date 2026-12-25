@@ -1,6 +1,7 @@
 import type { Step } from "../entities/task";
 import type { IStepRepository } from "../repositories/step.repository";
 import type { ITaskRepository } from "../repositories/task.repository";
+import { notFound } from "../errors";
 
 export class StepService {
   constructor(
@@ -14,7 +15,7 @@ export class StepService {
 
   async create(userId: string, taskId: string, title: string, id?: string): Promise<Step> {
     const task = await this.taskRepo.findById(taskId, userId);
-    if (!task) throw new Error("Task not found");
+    if (!task) throw notFound("task");
 
     const maxSort = await this.stepRepo.findMaxSortOrder(taskId);
     const sortOrder = (maxSort ?? -1) + 1;
@@ -24,29 +25,24 @@ export class StepService {
 
   async update(userId: string, id: string, title: string): Promise<Step> {
     const step = await this.stepRepo.findById(id);
-    if (!step) throw new Error("Step not found");
+    if (!step) throw notFound("step");
     const task = await this.taskRepo.findById(step.taskId, userId);
-    if (!task) throw new Error("Step not found");
+    if (!task) throw notFound("step");
     return this.stepRepo.update(id, { title });
   }
 
   async delete(userId: string, id: string): Promise<boolean> {
     const step = await this.stepRepo.findById(id);
-    if (!step) throw new Error("Step not found");
+    if (!step) throw notFound("step");
     const task = await this.taskRepo.findById(step.taskId, userId);
-    if (!task) throw new Error("Step not found");
+    if (!task) throw notFound("step");
     await this.stepRepo.delete(id);
     return true;
   }
 
   async deleteMany(userId: string, ids: string[]): Promise<boolean> {
-    for (const id of ids) {
-      const step = await this.stepRepo.findById(id);
-      if (!step) throw new Error("Step not found");
-      const task = await this.taskRepo.findById(step.taskId, userId);
-      if (!task) throw new Error("Step not found");
-    }
-    await this.stepRepo.deleteMany(ids);
+    // One statement; the repository deletes only steps on the user's own tasks.
+    await this.stepRepo.deleteMany(ids, userId);
     return true;
   }
 
@@ -56,18 +52,17 @@ export class StepService {
     items: { id: string; sortOrder: number }[],
   ): Promise<boolean> {
     const task = await this.taskRepo.findById(taskId, userId);
-    if (!task) throw new Error("Task not found");
-    for (const item of items) {
-      await this.stepRepo.updateSortOrder(item.id, item.sortOrder);
-    }
+    if (!task) throw notFound("task");
+    // One statement, limited to steps of the verified task – ids of other tasks are ignored.
+    await this.stepRepo.reorder(taskId, items);
     return true;
   }
 
   async toggleCompleted(userId: string, id: string): Promise<Step> {
     const step = await this.stepRepo.findById(id);
-    if (!step) throw new Error("Step not found");
+    if (!step) throw notFound("step");
     const task = await this.taskRepo.findById(step.taskId, userId);
-    if (!task) throw new Error("Step not found");
+    if (!task) throw notFound("step");
     return this.stepRepo.update(id, { isCompleted: !step.isCompleted });
   }
 }

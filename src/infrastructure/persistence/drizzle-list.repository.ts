@@ -1,7 +1,7 @@
-import { eq, and, asc, desc, inArray } from "drizzle-orm";
+import { eq, and, asc, desc, inArray, sql, type SQL } from "drizzle-orm";
 import type { Database } from "@/server/db";
 import * as schema from "@/server/db/schema";
-import type { List } from "@/domain/entities/list";
+import type { List, ReorderItem } from "@/domain/entities/list";
 import type { IListRepository } from "@/domain/repositories/list.repository";
 
 export class DrizzleListRepository implements IListRepository {
@@ -33,9 +33,9 @@ export class DrizzleListRepository implements IListRepository {
     });
   }
 
-  async findByGroup(groupId: string): Promise<List[]> {
+  async findByGroup(groupId: string, userId: string): Promise<List[]> {
     return this.db.query.lists.findMany({
-      where: eq(schema.lists.groupId, groupId),
+      where: and(eq(schema.lists.groupId, groupId), eq(schema.lists.userId, userId)),
       orderBy: asc(schema.lists.sortOrder),
     });
   }
@@ -76,11 +76,23 @@ export class DrizzleListRepository implements IListRepository {
       );
   }
 
-  async updateSortOrder(id: string, userId: string, sortOrder: number): Promise<void> {
+  async reorder(userId: string, items: ReorderItem[]): Promise<void> {
+    if (items.length === 0) return;
+    const cases: SQL[] = items.map(
+      (item) => sql`when ${schema.lists.id} = ${item.id} then ${item.sortOrder}::integer`,
+    );
     await this.db
       .update(schema.lists)
-      .set({ sortOrder })
-      .where(and(eq(schema.lists.id, id), eq(schema.lists.userId, userId)));
+      .set({ sortOrder: sql`case ${sql.join(cases, sql` `)} else ${schema.lists.sortOrder} end` })
+      .where(
+        and(
+          inArray(
+            schema.lists.id,
+            items.map((item) => item.id),
+          ),
+          eq(schema.lists.userId, userId),
+        ),
+      );
   }
 
   async deleteManyNonDefault(ids: string[], userId: string): Promise<void> {
@@ -96,10 +108,10 @@ export class DrizzleListRepository implements IListRepository {
       );
   }
 
-  async ungroupByGroupId(groupId: string): Promise<void> {
+  async ungroupByGroupId(groupId: string, userId: string): Promise<void> {
     await this.db
       .update(schema.lists)
       .set({ groupId: null })
-      .where(eq(schema.lists.groupId, groupId));
+      .where(and(eq(schema.lists.groupId, groupId), eq(schema.lists.userId, userId)));
   }
 }

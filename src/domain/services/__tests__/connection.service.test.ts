@@ -3,6 +3,8 @@ import { ConnectionService } from "../connection.service";
 import type { IConnectionInviteRepository } from "../../repositories/connection-invite.repository";
 import type { IUserConnectionRepository } from "../../repositories/user-connection.repository";
 import type { IListRepository } from "../../repositories/list.repository";
+import type { IUserRepository } from "../../repositories/user.repository";
+import type { List } from "../../entities/list";
 import type { INotificationSender } from "../../ports/notification-sender";
 import type { ConnectionInvite } from "../../entities/connection-invite";
 import type { UserConnection } from "../../entities/user-connection";
@@ -40,6 +42,7 @@ function makeInviteRepo(
     create: vi.fn().mockResolvedValue(makeInvite()),
     findByToken: vi.fn().mockResolvedValue(undefined),
     accept: vi.fn().mockResolvedValue(makeInvite({ status: "accepted" })),
+    release: vi.fn().mockResolvedValue(undefined),
     findByUser: vi.fn().mockResolvedValue([]),
     delete: vi.fn().mockResolvedValue(undefined),
     ...overrides,
@@ -72,7 +75,7 @@ function makeListRepo(overrides: Partial<IListRepository> = {}): IListRepository
     create: vi.fn(),
     update: vi.fn(),
     deleteNonDefault: vi.fn(),
-    updateSortOrder: vi.fn(),
+    reorder: vi.fn(),
     ungroupByGroupId: vi.fn(),
     deleteManyNonDefault: vi.fn(),
     ...overrides,
@@ -90,6 +93,7 @@ describe("ConnectionService", () => {
   let inviteRepo: IConnectionInviteRepository;
   let connectionRepo: IUserConnectionRepository;
   let listRepo: IListRepository;
+  let userRepo: { findById: ReturnType<typeof vi.fn> };
   let notificationSender: INotificationSender;
   let service: ConnectionService;
 
@@ -98,7 +102,14 @@ describe("ConnectionService", () => {
     connectionRepo = makeConnectionRepo();
     listRepo = makeListRepo();
     notificationSender = makeNotificationSender();
-    service = new ConnectionService(inviteRepo, connectionRepo, listRepo, notificationSender);
+    userRepo = { findById: vi.fn().mockResolvedValue(undefined) };
+    service = new ConnectionService(
+      inviteRepo,
+      connectionRepo,
+      listRepo,
+      userRepo as unknown as IUserRepository,
+      notificationSender,
+    );
   });
 
   describe("createInvite", () => {
@@ -164,6 +175,38 @@ describe("ConnectionService", () => {
       );
     });
 
+    it("souběh – pozvánku mezitím přijal někdo jiný: žádné propojení ani notifikace", async () => {
+      vi.mocked(inviteRepo.findByToken).mockResolvedValue(makeInvite({ fromUserId: "user-1" }));
+      vi.mocked(inviteRepo.accept).mockResolvedValue(undefined);
+
+      await expect(service.acceptInvite("token-abc", "user-2")).rejects.toThrow(
+        "Invite already used",
+      );
+      expect(connectionRepo.create).not.toHaveBeenCalled();
+      expect(notificationSender.send).not.toHaveBeenCalled();
+    });
+
+    it("když se propojení nepodaří vytvořit, pozvánka se vrátí mezi čekající", async () => {
+      vi.mocked(inviteRepo.findByToken).mockResolvedValue(makeInvite({ fromUserId: "user-1" }));
+      vi.mocked(connectionRepo.create).mockRejectedValue(new Error("unique violation"));
+
+      await expect(service.acceptInvite("token-abc", "user-2")).rejects.toThrow("unique violation");
+      expect(inviteRepo.release).toHaveBeenCalledWith("token-abc");
+      expect(notificationSender.send).not.toHaveBeenCalled();
+    });
+
+    it("notifikace nese jméno toho, kdo pozvánku přijal (text skládá odesílatel)", async () => {
+      vi.mocked(inviteRepo.findByToken).mockResolvedValue(makeInvite({ fromUserId: "user-1" }));
+      userRepo.findById.mockResolvedValue({ id: "user-2", name: "Jana", email: "j@example.com" });
+
+      await service.acceptInvite("token-abc", "user-2");
+
+      expect(notificationSender.send).toHaveBeenCalledWith("user-1", {
+        type: "invite_accepted",
+        userName: "Jana",
+      });
+    });
+
     it("invalid token — throws 'Invite not found'", async () => {
       vi.mocked(inviteRepo.findByToken).mockResolvedValue(undefined);
 
@@ -179,11 +222,97 @@ describe("ConnectionService", () => {
     });
   });
 
+  describe("getInvitePreview", () => {
+    it("neexistující, použitá nebo propadlá pozvánka je neplatná", async () => {
+      expect(await service.getInvitePreview("nope", null)).toEqual({ status: "invalid" });
+
+      vi.mocked(inviteRepo.findByToken).mockResolvedValue(makeInvite({ status: "accepted" }));
+      expect(await service.getInvitePreview("token-abc", null)).toEqual({ status: "invalid" });
+
+      vi.mocked(inviteRepo.findByToken).mockResolvedValue(
+        makeInvite({ expiresAt: new Date(Date.now() - 1000) }),
+      );
+      expect(await service.getInvitePreview("token-abc", "user-2")).toEqual({ status: "invalid" });
+    });
+
+    it("nepřihlášený vidí jméno zvoucího a musí se přihlásit", async () => {
+      vi.mocked(inviteRepo.findByToken).mockResolvedValue(makeInvite({ fromUserId: "user-1" }));
+      userRepo.findById.mockResolvedValue({ id: "user-1", name: "Martin", email: "m@example.com" });
+
+      expect(await service.getInvitePreview("token-abc", null)).toEqual({
+        status: "valid",
+        inviterName: "Martin",
+        viewer: "anonymous",
+      });
+      expect(connectionRepo.findBetween).not.toHaveBeenCalled();
+    });
+
+    it("bez jména použije e-mail, bez obojího null (stránka doplní „Někdo“)", async () => {
+      vi.mocked(inviteRepo.findByToken).mockResolvedValue(makeInvite({ fromUserId: "user-1" }));
+      userRepo.findById.mockResolvedValue({ id: "user-1", name: null, email: "m@example.com" });
+      expect(await service.getInvitePreview("token-abc", null)).toMatchObject({
+        inviterName: "m@example.com",
+      });
+
+      userRepo.findById.mockResolvedValue(undefined);
+      expect(await service.getInvitePreview("token-abc", null)).toMatchObject({
+        inviterName: null,
+      });
+    });
+
+    it("rozliší vlastní pozvánku, existující propojení a možnost přijmout", async () => {
+      vi.mocked(inviteRepo.findByToken).mockResolvedValue(makeInvite({ fromUserId: "user-1" }));
+
+      expect(await service.getInvitePreview("token-abc", "user-1")).toMatchObject({
+        viewer: "own",
+      });
+
+      expect(await service.getInvitePreview("token-abc", "user-2")).toMatchObject({
+        viewer: "can_accept",
+      });
+
+      vi.mocked(connectionRepo.findBetween).mockResolvedValue(makeConnection());
+      expect(await service.getInvitePreview("token-abc", "user-2")).toMatchObject({
+        viewer: "connected",
+      });
+    });
+  });
+
   describe("updateTargetList", () => {
-    it("delegates to connectionRepo.updateTargetList", async () => {
+    it("nastaví vlastní seznam u vlastního propojení", async () => {
+      vi.mocked(connectionRepo.findById).mockResolvedValue(makeConnection());
+      vi.mocked(listRepo.findById).mockResolvedValue({ id: "list-1" } as List);
+
       await service.updateTargetList("user-1", "conn-1", "list-1");
 
+      expect(listRepo.findById).toHaveBeenCalledWith("list-1", "user-1");
       expect(connectionRepo.updateTargetList).toHaveBeenCalledWith("conn-1", "user-1", "list-1");
+    });
+
+    it("cizí seznam odmítne", async () => {
+      vi.mocked(connectionRepo.findById).mockResolvedValue(makeConnection());
+      vi.mocked(listRepo.findById).mockResolvedValue(undefined);
+
+      await expect(service.updateTargetList("user-1", "conn-1", "foreign-list")).rejects.toThrow(
+        "List not found",
+      );
+      expect(connectionRepo.updateTargetList).not.toHaveBeenCalled();
+    });
+
+    it("cizí propojení odmítne", async () => {
+      await expect(service.updateTargetList("user-1", "foreign-conn", null)).rejects.toThrow(
+        "Connection not found",
+      );
+      expect(connectionRepo.updateTargetList).not.toHaveBeenCalled();
+    });
+
+    it("null seznam zruší bez ověřování", async () => {
+      vi.mocked(connectionRepo.findById).mockResolvedValue(makeConnection());
+
+      await service.updateTargetList("user-1", "conn-1", null);
+
+      expect(listRepo.findById).not.toHaveBeenCalled();
+      expect(connectionRepo.updateTargetList).toHaveBeenCalledWith("conn-1", "user-1", null);
     });
   });
 });

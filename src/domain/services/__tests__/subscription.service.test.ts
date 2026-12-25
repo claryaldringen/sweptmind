@@ -1,7 +1,9 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import { SubscriptionService } from "../subscription.service";
 import type { ISubscriptionRepository } from "../../repositories/subscription.repository";
-import type { Subscription } from "../../entities/subscription";
+import type { Subscription, StripeSubscriptionSnapshot } from "../../entities/subscription";
+
+const NOW = new Date("2026-06-15T12:00:00Z");
 
 function makeSubscription(overrides: Partial<Subscription> = {}): Subscription {
   return {
@@ -9,29 +11,43 @@ function makeSubscription(overrides: Partial<Subscription> = {}): Subscription {
     userId: "user-1",
     status: "active",
     plan: "monthly",
-    paymentMethod: "bank_transfer",
-    stripeCustomerId: null,
-    stripeSubscriptionId: null,
-    currentPeriodStart: new Date("2026-01-01"),
-    currentPeriodEnd: new Date("2026-12-31"),
-    createdAt: new Date("2026-01-01"),
-    updatedAt: new Date("2026-01-01"),
+    paymentMethod: "stripe",
+    stripeCustomerId: "cus_1",
+    stripeSubscriptionId: "sub_1",
+    cancelAtPeriodEnd: false,
+    stripeEventAt: null,
+    currentPeriodStart: new Date("2026-06-01T00:00:00Z"),
+    currentPeriodEnd: new Date("2026-07-01T00:00:00Z"),
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+    updatedAt: new Date("2026-01-01T00:00:00Z"),
+    ...overrides,
+  };
+}
+
+function makeSnapshot(
+  overrides: Partial<StripeSubscriptionSnapshot> = {},
+): StripeSubscriptionSnapshot {
+  return {
+    stripeSubscriptionId: "sub_1",
+    stripeCustomerId: "cus_1",
+    userId: null,
+    status: "active",
+    cancelAtPeriodEnd: false,
+    periodStart: new Date("2026-07-01T00:00:00Z"),
+    periodEnd: new Date("2026-08-01T00:00:00Z"),
+    endedAt: null,
+    interval: "month",
+    eventAt: new Date("2026-06-15T11:59:00Z"),
     ...overrides,
   };
 }
 
 function makeSubRepo(overrides: Partial<ISubscriptionRepository> = {}): ISubscriptionRepository {
   return {
-    findActiveByUser: vi.fn().mockResolvedValue(undefined),
-    findByStripeCustomerId: vi.fn().mockResolvedValue(undefined),
+    findCurrentByUser: vi.fn().mockResolvedValue(undefined),
+    findStripeByUser: vi.fn().mockResolvedValue([]),
     findByStripeSubscriptionId: vi.fn().mockResolvedValue(undefined),
-    create: vi.fn(),
-    updateStatus: vi.fn(),
-    updateStripeIds: vi.fn(),
-    findBankPaymentByFioId: vi.fn().mockResolvedValue(undefined),
-    createBankPayment: vi.fn(),
-    getFioLastCallAt: vi.fn().mockResolvedValue(null),
-    setFioLastCallAt: vi.fn(),
+    upsertStripe: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
 }
@@ -42,125 +58,226 @@ describe("SubscriptionService", () => {
 
   beforeEach(() => {
     subRepo = makeSubRepo();
-    service = new SubscriptionService(subRepo);
+    service = new SubscriptionService(subRepo, () => NOW);
   });
 
   describe("isPremium", () => {
-    it("vrátí true pokud má uživatel aktivní předplatné s budoucím periodEnd", async () => {
-      const futureDate = new Date();
-      futureDate.setFullYear(futureDate.getFullYear() + 1);
-      vi.mocked(subRepo.findActiveByUser).mockResolvedValue(
-        makeSubscription({ currentPeriodEnd: futureDate }),
-      );
+    it("je true, když poslední zaplacené období končí v budoucnu", async () => {
+      vi.mocked(subRepo.findCurrentByUser).mockResolvedValue(makeSubscription());
 
-      const result = await service.isPremium("user-1");
-
-      expect(result).toBe(true);
-      expect(subRepo.findActiveByUser).toHaveBeenCalledWith("user-1");
+      expect(await service.isPremium("user-1")).toBe(true);
+      expect(subRepo.findCurrentByUser).toHaveBeenCalledWith("user-1");
     });
 
-    it("vrátí false pokud uživatel nemá žádné předplatné", async () => {
-      vi.mocked(subRepo.findActiveByUser).mockResolvedValue(undefined);
-
-      const result = await service.isPremium("user-1");
-
-      expect(result).toBe(false);
+    it("je false bez jakéhokoli předplatného", async () => {
+      expect(await service.isPremium("user-1")).toBe(false);
     });
 
-    it("vrátí false pokud období předplatného vypršelo", async () => {
-      const pastDate = new Date("2020-01-01");
-      vi.mocked(subRepo.findActiveByUser).mockResolvedValue(
-        makeSubscription({ currentPeriodEnd: pastDate }),
+    it("je false, když zaplacené období už skončilo", async () => {
+      vi.mocked(subRepo.findCurrentByUser).mockResolvedValue(
+        makeSubscription({ currentPeriodEnd: new Date("2026-06-15T11:59:59Z") }),
       );
 
-      const result = await service.isPremium("user-1");
+      expect(await service.isPremium("user-1")).toBe(false);
+    });
 
-      expect(result).toBe(false);
+    it("nezávisí na stavu řádku – zrušené předplatné platí do konce zaplaceného období", async () => {
+      vi.mocked(subRepo.findCurrentByUser).mockResolvedValue(
+        makeSubscription({ status: "canceled" }),
+      );
+
+      expect(await service.isPremium("user-1")).toBe(true);
     });
   });
 
-  describe("activateBankTransfer", () => {
-    afterEach(() => {
-      vi.useRealTimers();
-    });
+  describe("getSubscription", () => {
+    it("vrátí řádek s nejpozdějším koncem období", async () => {
+      const sub = makeSubscription();
+      vi.mocked(subRepo.findCurrentByUser).mockResolvedValue(sub);
 
-    it("vytvoří měsíční předplatné pro 49 CZK", async () => {
-      // Období přes přechod na zimní čas (25. 10.) – konec musí být o kalendářní měsíc později
-      vi.useFakeTimers();
-      vi.setSystemTime(new Date(2026, 9, 13, 12, 0));
-      const created = makeSubscription({ plan: "monthly" });
-      vi.mocked(subRepo.create).mockResolvedValue(created);
-
-      const result = await service.activateBankTransfer("user-1", 49);
-
-      expect(result).toEqual(created);
-      expect(subRepo.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          userId: "user-1",
-          plan: "monthly",
-          paymentMethod: "bank_transfer",
-        }),
-      );
-
-      const createArg = vi.mocked(subRepo.create).mock.calls[0][0];
-      expect(createArg.currentPeriodStart).toEqual(new Date(2026, 9, 13, 12, 0));
-      expect(createArg.currentPeriodEnd).toEqual(new Date(2026, 10, 13, 12, 0));
-    });
-
-    it("vytvoří roční předplatné pro 490 CZK", async () => {
-      const created = makeSubscription({ plan: "yearly" });
-      vi.mocked(subRepo.create).mockResolvedValue(created);
-
-      const result = await service.activateBankTransfer("user-1", 490);
-
-      expect(result).toEqual(created);
-      expect(subRepo.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          userId: "user-1",
-          plan: "yearly",
-          paymentMethod: "bank_transfer",
-        }),
-      );
-
-      const createArg = vi.mocked(subRepo.create).mock.calls[0][0];
-      const diffMs = createArg.currentPeriodEnd.getTime() - createArg.currentPeriodStart.getTime();
-      // Roční interval: cca 365-366 dní
-      const diffDays = diffMs / (1000 * 60 * 60 * 24);
-      expect(diffDays).toBeGreaterThanOrEqual(365);
-      expect(diffDays).toBeLessThanOrEqual(366);
-    });
-
-    it("vyhodí chybu pro neplatnou částku", async () => {
-      await expect(service.activateBankTransfer("user-1", 100)).rejects.toThrow(
-        "Invalid payment amount: 100 CZK",
-      );
-      expect(subRepo.create).not.toHaveBeenCalled();
+      expect(await service.getSubscription("user-1")).toBe(sub);
     });
   });
 
-  describe("handleStripeSubscriptionUpdate", () => {
-    it("aktualizuje existující předplatné", async () => {
-      const sub = makeSubscription({
-        id: "sub-1",
-        stripeSubscriptionId: "stripe-sub-1",
+  describe("getStripeSubscription", () => {
+    it("vrátí běžící předplatné ve Stripe a přeskočí ukončená", async () => {
+      const ended = makeSubscription({
+        id: "old",
+        status: "expired",
+        currentPeriodEnd: new Date("2026-08-01T00:00:00Z"),
       });
-      vi.mocked(subRepo.findByStripeSubscriptionId).mockResolvedValue(sub);
-      vi.mocked(subRepo.updateStatus).mockResolvedValue(makeSubscription({ status: "canceled" }));
+      const live = makeSubscription({ id: "live", status: "past_due" });
+      vi.mocked(subRepo.findStripeByUser).mockResolvedValue([ended, live]);
 
-      const newPeriodEnd = new Date("2027-01-01");
-      await service.handleStripeSubscriptionUpdate("stripe-sub-1", "canceled", newPeriodEnd);
-
-      expect(subRepo.findByStripeSubscriptionId).toHaveBeenCalledWith("stripe-sub-1");
-      expect(subRepo.updateStatus).toHaveBeenCalledWith("sub-1", "canceled", newPeriodEnd);
+      expect(await service.getStripeSubscription("user-1")).toBe(live);
     });
 
-    it("nic neudělá pokud předplatné neexistuje", async () => {
-      vi.mocked(subRepo.findByStripeSubscriptionId).mockResolvedValue(undefined);
+    it("bere i starý řádek „canceled“, dokud mu běží zaplacené období", async () => {
+      const legacy = makeSubscription({ status: "canceled" });
+      vi.mocked(subRepo.findStripeByUser).mockResolvedValue([legacy]);
 
-      const newPeriodEnd = new Date("2027-01-01");
-      await service.handleStripeSubscriptionUpdate("nonexistent", "active", newPeriodEnd);
+      expect(await service.getStripeSubscription("user-1")).toBe(legacy);
+    });
 
-      expect(subRepo.updateStatus).not.toHaveBeenCalled();
+    it("vrátí undefined, když žádné neběží", async () => {
+      vi.mocked(subRepo.findStripeByUser).mockResolvedValue([
+        makeSubscription({
+          status: "canceled",
+          currentPeriodEnd: new Date("2026-06-01T00:00:00Z"),
+        }),
+      ]);
+
+      expect(await service.getStripeSubscription("user-1")).toBeUndefined();
+    });
+  });
+
+  describe("applyStripeSubscription", () => {
+    it("založí předplatné z dokončeného checkoutu", async () => {
+      await service.applyStripeSubscription(
+        makeSnapshot({
+          userId: "user-1",
+          interval: "year",
+          periodEnd: new Date("2027-06-15T00:00:00Z"),
+        }),
+      );
+
+      expect(subRepo.upsertStripe).toHaveBeenCalledWith({
+        userId: "user-1",
+        stripeSubscriptionId: "sub_1",
+        stripeCustomerId: "cus_1",
+        status: "active",
+        plan: "yearly",
+        cancelAtPeriodEnd: false,
+        currentPeriodStart: new Date("2026-07-01T00:00:00Z"),
+        currentPeriodEnd: new Date("2027-06-15T00:00:00Z"),
+        stripeEventAt: new Date("2026-06-15T11:59:00Z"),
+      });
+    });
+
+    it("znovu doručený checkout jen přepíše tentýž řádek", async () => {
+      vi.mocked(subRepo.findByStripeSubscriptionId).mockResolvedValue(makeSubscription());
+
+      await service.applyStripeSubscription(makeSnapshot({ userId: "user-1" }));
+
+      expect(subRepo.upsertStripe).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(subRepo.upsertStripe).mock.calls[0][0]).toMatchObject({
+        userId: "user-1",
+        stripeSubscriptionId: "sub_1",
+      });
+    });
+
+    it("po obnovení posune zaplacené období", async () => {
+      vi.mocked(subRepo.findByStripeSubscriptionId).mockResolvedValue(makeSubscription());
+
+      await service.applyStripeSubscription(makeSnapshot());
+
+      expect(vi.mocked(subRepo.upsertStripe).mock.calls[0][0]).toMatchObject({
+        userId: "user-1",
+        status: "active",
+        plan: "monthly",
+        currentPeriodEnd: new Date("2026-08-01T00:00:00Z"),
+      });
+    });
+
+    it("zrušení ke konci období nechá Premium do konce období", async () => {
+      vi.mocked(subRepo.findByStripeSubscriptionId).mockResolvedValue(makeSubscription());
+
+      await service.applyStripeSubscription(
+        makeSnapshot({
+          cancelAtPeriodEnd: true,
+          periodStart: new Date("2026-06-01T00:00:00Z"),
+          periodEnd: new Date("2026-07-01T00:00:00Z"),
+        }),
+      );
+
+      expect(vi.mocked(subRepo.upsertStripe).mock.calls[0][0]).toMatchObject({
+        status: "active",
+        cancelAtPeriodEnd: true,
+        currentPeriodEnd: new Date("2026-07-01T00:00:00Z"),
+      });
+    });
+
+    it.each(["past_due", "unpaid", "incomplete", "paused"])(
+      "nezaplacené obnovení (%s) období neprodlouží",
+      async (status) => {
+        vi.mocked(subRepo.findByStripeSubscriptionId).mockResolvedValue(makeSubscription());
+
+        await service.applyStripeSubscription(makeSnapshot({ status }));
+
+        expect(vi.mocked(subRepo.upsertStripe).mock.calls[0][0]).toMatchObject({
+          status: "past_due",
+          currentPeriodEnd: new Date("2026-07-01T00:00:00Z"),
+        });
+      },
+    );
+
+    it("nezaplacené nové předplatné nedá nic", async () => {
+      await service.applyStripeSubscription(
+        makeSnapshot({ userId: "user-1", status: "incomplete" }),
+      );
+
+      expect(vi.mocked(subRepo.upsertStripe).mock.calls[0][0]).toMatchObject({
+        status: "past_due",
+        currentPeriodEnd: new Date("2026-07-01T00:00:00Z"), // = periodStart
+      });
+    });
+
+    it("okamžité ukončení zkrátí zaplacené období na čas ukončení", async () => {
+      vi.mocked(subRepo.findByStripeSubscriptionId).mockResolvedValue(makeSubscription());
+
+      await service.applyStripeSubscription(
+        makeSnapshot({ status: "canceled", endedAt: new Date("2026-06-15T11:00:00Z") }),
+      );
+
+      expect(vi.mocked(subRepo.upsertStripe).mock.calls[0][0]).toMatchObject({
+        status: "canceled",
+        cancelAtPeriodEnd: false,
+        currentPeriodEnd: new Date("2026-06-15T11:00:00Z"),
+      });
+    });
+
+    it("ukončení po doběhnutí období zaplacený čas nezkracuje", async () => {
+      vi.mocked(subRepo.findByStripeSubscriptionId).mockResolvedValue(
+        makeSubscription({ cancelAtPeriodEnd: true }),
+      );
+
+      await service.applyStripeSubscription(
+        makeSnapshot({
+          status: "canceled",
+          periodStart: new Date("2026-06-01T00:00:00Z"),
+          periodEnd: new Date("2026-07-01T00:00:00Z"),
+          endedAt: new Date("2026-07-01T00:00:05Z"),
+        }),
+      );
+
+      expect(vi.mocked(subRepo.upsertStripe).mock.calls[0][0]).toMatchObject({
+        status: "canceled",
+        currentPeriodEnd: new Date("2026-07-01T00:00:00Z"),
+      });
+    });
+
+    it("předplatné, které se nepodařilo zaplatit včas, označí jako expired", async () => {
+      vi.mocked(subRepo.findByStripeSubscriptionId).mockResolvedValue(makeSubscription());
+
+      await service.applyStripeSubscription(makeSnapshot({ status: "incomplete_expired" }));
+
+      expect(vi.mocked(subRepo.upsertStripe).mock.calls[0][0]).toMatchObject({ status: "expired" });
+    });
+
+    it("ignoruje událost starší než uložený stav", async () => {
+      vi.mocked(subRepo.findByStripeSubscriptionId).mockResolvedValue(
+        makeSubscription({ stripeEventAt: new Date("2026-06-15T12:00:00Z") }),
+      );
+
+      await service.applyStripeSubscription(makeSnapshot({ status: "canceled" }));
+
+      expect(subRepo.upsertStripe).not.toHaveBeenCalled();
+    });
+
+    it("ignoruje neznámé předplatné bez uživatele", async () => {
+      await service.applyStripeSubscription(makeSnapshot());
+
+      expect(subRepo.upsertStripe).not.toHaveBeenCalled();
     });
   });
 });

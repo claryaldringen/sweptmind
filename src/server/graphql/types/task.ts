@@ -8,7 +8,19 @@ import {
   AttachmentRef,
   TaskAiAnalysisRef,
 } from "./refs";
-import { createTaskSchema, updateTaskSchema, importTaskSchema } from "@/lib/graphql-validators";
+import {
+  createTaskSchema,
+  updateTaskSchema,
+  importTasksSchema,
+  taskIdsSchema,
+  bulkTaskUpdateSchema,
+  reorderTasksSchema,
+  searchTasksSchema,
+  clampLimit,
+  clampOffset,
+  MAX_PAGE_SIZE,
+  MAX_COMPLETED_PAGE_SIZE,
+} from "@/lib/graphql-validators";
 
 export const TaskType = TaskRef.implement({
   fields: (t) => ({
@@ -74,14 +86,14 @@ export const TaskType = TaskRef.implement({
       nullable: true,
       resolve: async (task, _args, ctx) => {
         if (!task.blockedByTaskId) return null;
-        return ctx.services.task.getById(task.blockedByTaskId, ctx.userId!);
+        return ctx.loaders.taskById.load(task.blockedByTaskId);
       },
     }),
     blockedByTaskIsCompleted: t.boolean({
       nullable: true,
       resolve: async (task, _args, ctx) => {
         if (!task.blockedByTaskId) return null;
-        const blocker = await ctx.services.task.getById(task.blockedByTaskId, ctx.userId!);
+        const blocker = await ctx.loaders.taskById.load(task.blockedByTaskId);
         return blocker?.isCompleted ?? null;
       },
     }),
@@ -141,8 +153,8 @@ builder.queryField("tasksByList", (t) =>
     },
     resolve: async (_root, args, ctx) =>
       ctx.services.task.getByList(args.listId, ctx.userId!, {
-        limit: args.limit ?? 200,
-        offset: args.offset ?? 0,
+        limit: clampLimit(args.limit, 200, MAX_PAGE_SIZE),
+        offset: clampOffset(args.offset),
       }),
   }),
 );
@@ -167,8 +179,8 @@ builder.queryField("plannedTasks", (t) =>
     },
     resolve: async (_root, args, ctx) =>
       ctx.services.task.getPlanned(ctx.userId!, {
-        limit: args.limit ?? 200,
-        offset: args.offset ?? 0,
+        limit: clampLimit(args.limit, 200, MAX_PAGE_SIZE),
+        offset: clampOffset(args.offset),
       }),
   }),
 );
@@ -183,8 +195,8 @@ builder.queryField("allTasksWithLocation", (t) =>
     },
     resolve: async (_root, args, ctx) =>
       ctx.services.task.getWithLocation(ctx.userId!, {
-        limit: args.limit ?? 1000,
-        offset: args.offset ?? 0,
+        limit: clampLimit(args.limit, 1000, MAX_PAGE_SIZE),
+        offset: clampOffset(args.offset),
       }),
   }),
 );
@@ -246,7 +258,11 @@ builder.queryField("completedTasks", (t) =>
       offset: t.arg.int({ required: false }),
     },
     resolve: async (_root, args, ctx) =>
-      ctx.services.task.getCompletedByUser(ctx.userId!, args.limit, args.offset ?? 0),
+      ctx.services.task.getCompletedByUser(
+        ctx.userId!,
+        clampLimit(args.limit, 10, MAX_COMPLETED_PAGE_SIZE),
+        clampOffset(args.offset),
+      ),
   }),
 );
 
@@ -259,9 +275,10 @@ builder.queryField("searchTasks", (t) =>
       tagIds: t.arg.stringList({ required: false }),
     },
     resolve: async (_root, args, ctx) => {
-      const query = args.query.trim();
+      const input = searchTasksSchema.parse(args);
+      const query = input.query.trim();
       if (query.length < 1) return [];
-      return ctx.services.task.searchTasks(ctx.userId!, query, args.tagIds ?? undefined);
+      return ctx.services.task.searchTasks(ctx.userId!, query, input.tagIds ?? undefined);
     },
   }),
 );
@@ -376,7 +393,8 @@ builder.mutationField("reorderTasks", (t) =>
     type: "Boolean",
     authScopes: { authenticated: true },
     args: { input: t.arg({ type: [ReorderTaskInput], required: true }) },
-    resolve: async (_root, args, ctx) => ctx.services.task.reorder(ctx.userId!, args.input),
+    resolve: async (_root, args, ctx) =>
+      ctx.services.task.reorder(ctx.userId!, reorderTasksSchema.parse(args.input)),
   }),
 );
 
@@ -409,7 +427,7 @@ builder.mutationField("deleteTasks", (t) =>
       deleteFromCalendar: t.arg.boolean(),
     },
     resolve: async (_root, args, ctx) =>
-      ctx.services.task.deleteMany(args.ids, ctx.userId!, {
+      ctx.services.task.deleteMany(taskIdsSchema.parse(args.ids), ctx.userId!, {
         deleteFromCalendar: args.deleteFromCalendar ?? false,
       }),
   }),
@@ -423,14 +441,13 @@ builder.mutationField("updateTasks", (t) =>
       ids: t.arg.stringList({ required: true }),
       input: t.arg({ type: BulkTaskUpdateInput, required: true }),
     },
+    // An explicit null clears the field, a field left out stays as it is
     resolve: async (_root, args, ctx) =>
-      ctx.services.task.updateMany(args.ids, ctx.userId!, {
-        listId: args.input.listId ?? undefined,
-        dueDate: args.input.dueDate ?? undefined,
-        dueDateEnd: args.input.dueDateEnd ?? undefined,
-        recurrence: args.input.recurrence ?? undefined,
-        deviceContext: args.input.deviceContext ?? undefined,
-      }),
+      ctx.services.task.updateMany(
+        taskIdsSchema.parse(args.ids),
+        ctx.userId!,
+        bulkTaskUpdateSchema.parse(args.input),
+      ),
   }),
 );
 
@@ -443,7 +460,11 @@ builder.mutationField("setTasksCompleted", (t) =>
       isCompleted: t.arg.boolean({ required: true }),
     },
     resolve: async (_root, args, ctx) =>
-      ctx.services.task.setManyCompleted(args.ids, ctx.userId!, args.isCompleted),
+      ctx.services.task.setManyCompleted(
+        taskIdsSchema.parse(args.ids),
+        ctx.userId!,
+        args.isCompleted,
+      ),
   }),
 );
 
@@ -474,8 +495,7 @@ builder.mutationField("importTasks", (t) =>
     authScopes: { authenticated: true },
     args: { input: t.arg({ type: [ImportTaskInput], required: true }) },
     resolve: async (_root, args, ctx) => {
-      const input = args.input.map((item) => importTaskSchema.parse(item));
-      return ctx.services.task.importTasks(ctx.userId!, input);
+      return ctx.services.task.importTasks(ctx.userId!, importTasksSchema.parse(args.input));
     },
   }),
 );

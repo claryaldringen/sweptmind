@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { useTranslations } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { getContactsAdapter } from "@sweptmind/native-bridge";
-import type { Contact } from "@sweptmind/native-bridge";
+import type { Contact, ContactsPermissionStatus } from "@sweptmind/native-bridge";
 
 interface DecomposeStep {
   title: string;
@@ -68,18 +68,41 @@ interface TaskAiSectionProps {
 
 function CallIntentSection({ callIntent }: { callIntent: CallIntent }) {
   const { t } = useTranslations();
-  const [contacts, setContacts] = useState<Contact[]>([]);
   const adapter = useMemo(() => getContactsAdapter(), []);
   const supported = adapter.isSupported();
+  // null = not known yet (nothing is shown until the phone answers)
+  const [permission, setPermission] = useState<ContactsPermissionStatus | null>(null);
+  const [contacts, setContacts] = useState<Contact[] | null>(null);
 
   useEffect(() => {
-    if (supported) {
-      adapter
-        .searchByName(callIntent.name)
-        .then(setContacts)
-        .catch(() => {});
-    }
-  }, [callIntent.name, adapter, supported]);
+    if (!supported) return;
+    let cancelled = false;
+    adapter.checkPermission().then((status) => {
+      if (!cancelled) setPermission(status);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [adapter, supported]);
+
+  useEffect(() => {
+    if (permission !== "granted") return;
+    let cancelled = false;
+    adapter
+      .searchByName(callIntent.name)
+      .catch(() => [])
+      .then((found) => {
+        if (!cancelled) setContacts(found);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [callIntent.name, adapter, permission]);
+
+  // The system dialog comes only after this tap, next to the explanation below the button
+  async function findNumber() {
+    setPermission(await adapter.requestPermission());
+  }
 
   return (
     <div className="space-y-2">
@@ -97,7 +120,16 @@ function CallIntentSection({ callIntent }: { callIntent: CallIntent }) {
         </div>
       </div>
 
-      {supported && contacts.length > 0 && (
+      {permission === "prompt" && (
+        <div className="ml-5 space-y-1.5">
+          <Button variant="outline" size="sm" className="h-7 text-xs" onClick={findNumber}>
+            {t("premium.aiCallIntentFindNumber")}
+          </Button>
+          <p className="text-muted-foreground text-xs">{t("premium.aiCallIntentContactsHint")}</p>
+        </div>
+      )}
+
+      {permission === "granted" && contacts && contacts.length > 0 && (
         <div className="ml-5 space-y-1.5">
           {contacts.map((contact, i) => (
             <div key={i} className="space-y-1">
@@ -117,7 +149,11 @@ function CallIntentSection({ callIntent }: { callIntent: CallIntent }) {
         </div>
       )}
 
-      {!supported && (
+      {permission === "granted" && contacts?.length === 0 && (
+        <p className="text-muted-foreground ml-5 text-xs">{t("premium.aiCallIntentNoMatch")}</p>
+      )}
+
+      {(!supported || permission === "denied") && (
         <p className="text-muted-foreground ml-5 text-xs">{t("premium.aiCallIntentNoContacts")}</p>
       )}
     </div>

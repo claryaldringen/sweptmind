@@ -1,9 +1,9 @@
-import { eq, and, gt, lt } from "drizzle-orm";
+import { eq, and, or, lt, asc, isNull, sql } from "drizzle-orm";
 import type { Database } from "@/server/db";
 import * as schema from "@/server/db/schema";
 import type { User, CreateUserInput, ClientSettings } from "@/domain/entities/user";
 import type { IUserRepository } from "@/domain/repositories/user.repository";
-import { hashToken } from "@/lib/crypto";
+import { passwordResetIdentifier } from "./drizzle-password-reset-token.repository";
 
 export class DrizzleUserRepository implements IUserRepository {
   constructor(private readonly db: Database) {}
@@ -15,9 +15,14 @@ export class DrizzleUserRepository implements IUserRepository {
   }
 
   async findByEmail(email: string): Promise<User | undefined> {
-    return this.db.query.users.findFirst({
-      where: eq(schema.users.email, email),
-    });
+    // Case-insensitive, preferring the exact spelling — see IUserRepository.findByEmail
+    const [user] = await this.db
+      .select()
+      .from(schema.users)
+      .where(sql`lower(${schema.users.email}) = ${email.toLowerCase()}`)
+      .orderBy(sql`(${schema.users.email} = ${email}) desc`, asc(schema.users.createdAt))
+      .limit(1);
+    return user;
   }
 
   async create(input: CreateUserInput): Promise<User> {
@@ -31,7 +36,11 @@ export class DrizzleUserRepository implements IUserRepository {
         .delete(schema.users)
         .where(eq(schema.users.id, userId))
         .returning({ email: schema.users.email });
-      // Password reset tokens are keyed by email, not by a foreign key
+      // verification_tokens has no foreign key to users: password reset tokens are keyed
+      // by the user's id, anything of Auth.js by the e-mail
+      await tx
+        .delete(schema.verificationTokens)
+        .where(eq(schema.verificationTokens.identifier, passwordResetIdentifier(userId)));
       if (user?.email) {
         await tx
           .delete(schema.verificationTokens)
@@ -107,47 +116,6 @@ export class DrizzleUserRepository implements IUserRepository {
 
   async updatePassword(userId: string, hashedPassword: string): Promise<void> {
     await this.db.update(schema.users).set({ hashedPassword }).where(eq(schema.users.id, userId));
-  }
-
-  async createPasswordResetToken(email: string): Promise<string | null> {
-    const user = await this.findByEmail(email);
-    if (!user) return null;
-
-    const token = crypto.randomUUID();
-    const hashedTokenValue = hashToken(token);
-    const expires = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
-
-    // Delete any existing tokens for this email
-    await this.db
-      .delete(schema.verificationTokens)
-      .where(eq(schema.verificationTokens.identifier, email));
-
-    await this.db.insert(schema.verificationTokens).values({
-      identifier: email,
-      token: hashedTokenValue,
-      expires,
-    });
-
-    // Return the plain token (for email link); only the hash is stored in DB
-    return token;
-  }
-
-  async validatePasswordResetToken(token: string): Promise<string | null> {
-    const hashedTokenValue = hashToken(token);
-    const result = await this.db.query.verificationTokens.findFirst({
-      where: and(
-        eq(schema.verificationTokens.token, hashedTokenValue),
-        gt(schema.verificationTokens.expires, new Date()),
-      ),
-    });
-    return result?.identifier ?? null;
-  }
-
-  async deletePasswordResetToken(token: string): Promise<void> {
-    const hashedTokenValue = hashToken(token);
-    await this.db
-      .delete(schema.verificationTokens)
-      .where(eq(schema.verificationTokens.token, hashedTokenValue));
   }
 
   async updateAiEnabled(userId: string, enabled: boolean): Promise<void> {
@@ -284,6 +252,15 @@ export class DrizzleUserRepository implements IUserRepository {
     };
   }
 
+  /** Language reported by the user's client (null = unknown); used to localise notifications. */
+  async getLocale(userId: string): Promise<string | null> {
+    const user = await this.db.query.users.findFirst({
+      where: eq(schema.users.id, userId),
+      columns: { locale: true },
+    });
+    return user?.locale ?? null;
+  }
+
   async getTimeZone(userId: string): Promise<string | null> {
     const user = await this.db.query.users.findFirst({
       where: eq(schema.users.id, userId),
@@ -306,19 +283,23 @@ export class DrizzleUserRepository implements IUserRepository {
     });
   }
 
+  /**
+   * Users whose webhook channel has to be (re)registered: it expires before `before`, or
+   * there is none — e.g. after a registration that failed.
+   */
   async findUsersWithExpiringChannels(
     before: Date,
-  ): Promise<Array<{ id: string; googleCalendarChannelId: string }>> {
-    const users = await this.db.query.users.findMany({
+  ): Promise<Array<{ id: string; googleCalendarChannelId: string | null }>> {
+    return this.db.query.users.findMany({
       where: and(
         eq(schema.users.googleCalendarEnabled, true),
-        lt(schema.users.googleCalendarChannelExpiry, before),
+        or(
+          isNull(schema.users.googleCalendarChannelId),
+          isNull(schema.users.googleCalendarChannelExpiry),
+          lt(schema.users.googleCalendarChannelExpiry, before),
+        ),
       ),
       columns: { id: true, googleCalendarChannelId: true },
     });
-    return users.filter(
-      (u): u is { id: string; googleCalendarChannelId: string } =>
-        u.googleCalendarChannelId !== null,
-    );
   }
 }

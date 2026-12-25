@@ -23,7 +23,6 @@ export const it: Dictionary = {
     signUpSuccessLoginFailed:
       "Registrazione completata, ma l'accesso non è riuscito. Prova ad accedere manualmente.",
     continueGoogle: "Continua con Google",
-    continueFacebook: "Continua con Facebook",
     forgotPassword: "Password dimenticata?",
     forgotPasswordTitle: "Reimposta password",
     forgotPasswordDescription:
@@ -45,6 +44,22 @@ export const it: Dictionary = {
     invalidResetToken: "Link per reimpostare la password non valido o scaduto.",
     showPassword: "Mostra password",
     hidePassword: "Nascondi password",
+    tooManyAttempts: "Troppi tentativi di accesso. Riprova tra poco.",
+  },
+  passwordReset: {
+    unavailable:
+      "Il recupero della password via email al momento non è disponibile – nell'app non è configurato l'invio delle email. Se il tuo account è collegato a Google, accedi con Google.",
+    tooManyRequests: "Troppe richieste di recupero della password. Riprova più tardi.",
+    mailSubject: "Reimposta la password di SweptMind",
+    mailIntro:
+      "Qualcuno – molto probabilmente tu – ha chiesto di reimpostare la password del tuo account SweptMind.",
+    mailAction: "Imposta una nuova password",
+    mailExpiry: "Il link è valido per {minutes} minuti e può essere usato una sola volta.",
+    mailIgnore:
+      "Se non hai chiesto tu di reimpostare la password, ignora questa email – nel tuo account non è cambiato nulla.",
+    mailNoPasswordBody:
+      "Qualcuno – molto probabilmente tu – ha chiesto di reimpostare la password del tuo account SweptMind. Questo account però non ha una password – accedi con Google.",
+    mailNoPasswordAction: "Accedi a SweptMind",
   },
   sidebar: {
     planned: "Pianificate",
@@ -143,6 +158,8 @@ export const it: Dictionary = {
     importError: "Importazione non riuscita. Controlla il formato del file.",
     importEmpty: "Il file CSV non contiene attività.",
     importTaskCount: "{count} attività",
+    importInvalidDates:
+      "Non è stato possibile leggere la data di {count} attività (ad es. “{example}”) – verranno importate senza scadenza.",
     importListCount: "{count} liste",
     importConfirm: "Importa",
     importing: "Importazione...",
@@ -175,6 +192,8 @@ export const it: Dictionary = {
     syncing: "Sincronizzazione… ({count})",
     syncError: "Sincronizzazione non riuscita",
     pendingChanges: "{count} modifiche in sospeso",
+    syncFailedChanges: "Alcune modifiche offline non sono state salvate ({count})",
+    syncFailedDismiss: "Chiudi",
   },
   landing: {
     tagline:
@@ -349,6 +368,7 @@ export const it: Dictionary = {
     revokeDescription:
       "Il token “{name}” verrà eliminato definitivamente. Tutti i dispositivi che lo usano verranno disconnessi.",
     revoke: "Revoca",
+    limitReached: "Hai già il numero massimo di token ({max}). Prima revocane uno.",
   },
   donate: {
     title: "Sostieni SweptMind",
@@ -356,6 +376,8 @@ export const it: Dictionary = {
     scan: "Scansiona il codice QR con un'app bancaria ceca oppure fai un bonifico all'IBAN qui sotto. L'importo lo scegli tu.",
     qrAlt: "Codice QR per una donazione a SweptMind",
     account: "Numero di conto",
+    variableSymbol: "Simbolo variabile",
+    unavailable: "Al momento le donazioni non sono disponibili. Riprova più tardi.",
     menuItem: "Sostieni SweptMind",
   },
   nativeLogin: {
@@ -365,8 +387,26 @@ export const it: Dictionary = {
     done: "Fatto, ti riporto all'app SweptMind.",
     openApp: "Apri SweptMind",
     expired: "L'accesso è scaduto. Riprova dall'app.",
-    account: "Account: {email}",
+    confirm: "Accedere all'app SweptMind come {account}?",
+    confirmHint:
+      "Continua solo se hai appena avviato l'accesso dall'app SweptMind su questo dispositivo.",
+    continue: "Continua",
+    cancel: "Annulla",
+    cancelled: "Accesso annullato. Puoi chiudere questa finestra.",
     otherAccount: "Usa un altro account",
+  },
+  cliAuth: {
+    title: "Accesso a SweptMind CLI",
+    confirm: "Autorizzare SweptMind CLI ad accedere all'account {user}?",
+    description:
+      "Lo strumento da riga di comando su questo computer avrà accesso alle tue attività e liste. Continua solo se hai appena eseguito “sm login”. Puoi revocare l'accesso in qualsiasi momento nelle Impostazioni.",
+    authorize: "Autorizza",
+    authorizing: "Autorizzazione in corso…",
+    cancel: "Annulla",
+    invalidRequest:
+      "Questo link di accesso non è valido. Esegui di nuovo “sm login” nel terminale.",
+    failed: "Accesso della CLI non riuscito, riprova.",
+    redirecting: "Fatto, ti riporto al terminale…",
   },
   androidApp: {
     title: "App per Android",
@@ -478,10 +518,6 @@ export const it: Dictionary = {
     currentPlan: "Piano attuale",
     freePlan: "Gratuito",
     premiumPlan: "Premium",
-    monthlyPrice: "2 €/mese",
-    yearlyPrice: "20 €/anno",
-    monthlyPriceCZK: "2 €",
-    yearlyPriceCZK: "20 €",
     yearlyDiscount: "2 mesi gratis",
     upgrade: "Passa a Premium",
     manageSubscription: "Gestisci abbonamento",
@@ -490,7 +526,6 @@ export const it: Dictionary = {
     attachments: "Allegati",
     attachmentsDesc: "Allega file alle tue attività (fino a 10 MB ciascuno, 1 GB in totale)",
     payByCard: "Paga con carta",
-    payByTransfer: "Paga con bonifico",
     scanQR: "Scansiona il codice QR",
     scanQRDesc: "Scansionalo con l'app della tua banca per pagare",
     uploadFile: "Aggiungi allegato",
@@ -499,21 +534,19 @@ export const it: Dictionary = {
       "Vuoi davvero eliminare questo allegato? L'azione non può essere annullata.",
     downloadFile: "Scarica",
     premiumRequired: "Funzione Premium",
-    premiumRequiredDesc: "Passa a Premium per caricare e scaricare allegati",
-    premiumRequiredNativeDesc:
-      "Il caricamento e il download degli allegati fanno parte di Premium.",
+    premiumRequiredDesc: "Passa a Premium per caricare allegati",
+    premiumRequiredNativeDesc: "Il caricamento degli allegati fa parte di Premium.",
     storageUsed: "{used} di {total} utilizzati",
     fileTooLarge: "File troppo grande (max 10 MB)",
     storageFull: "Spazio di archiviazione esaurito (1 GB)",
+    fileTypeNotAllowed: "Questo tipo di file non può essere caricato",
+    uploadFailed: "Caricamento non riuscito",
     dragDropHint: "Trascina qui i file o fai clic per caricarli",
     uploading: "Caricamento...",
     monthly: "Mensile",
     yearly: "Annuale",
-    checkoutSuccess: "Pagamento riuscito! Premium è ora attivo.",
-    checkoutCancel: "Il pagamento è stato annullato.",
     expiresOn: "Valido fino al {date}",
     paymentMethodCard: "Carta",
-    paymentMethodBank: "Bonifico bancario",
     activeSubscription: "Abbonamento attivo",
     redirecting: "Reindirizzamento...",
     closeQR: "Chiudi",
@@ -522,6 +555,25 @@ export const it: Dictionary = {
     paymentFound: "Pagamento trovato! Premium è ora attivo.",
     paymentNotFound: "Pagamento non ancora trovato. Riprova tra poco.",
     nextCheckIn: "Prossimo controllo tra {seconds}s",
+    planMonth: "1 mese",
+    planYear: "1 anno",
+    buy: "Vai al pagamento",
+    extend: "Prolunga Premium",
+    extendDesc:
+      "Il nuovo periodo inizia quando finisce quello attuale: pagando in anticipo non perdi nulla.",
+    prepaidInfo: "Un pagamento unico con bonifico o carta. Nulla si rinnova automaticamente.",
+    paymentMethodPrepaid: "Prepagato",
+    renewsOn: "Si rinnova automaticamente il {date}",
+    paymentFailed:
+      "L'ultimo pagamento non è andato a buon fine. Aggiorna la carta per mantenere Premium.",
+    pendingTitle: "In attesa del tuo pagamento",
+    payableUntil: "da pagare entro il {date}",
+    cancelPayment: "Annulla questo pagamento",
+    qrAlt: "Codice QR per il bonifico",
+    account: "Numero di conto",
+    variableSymbol: "Simbolo variabile",
+    amount: "Importo",
+    paymentError: "Qualcosa è andato storto. Riprova tra poco.",
     aiAnalyzing: "Analisi in corso...",
     aiNotActionable: "Questa attività non è una prossima azione concreta",
     aiSuggestion: "Suggerimento AI",
@@ -538,6 +590,10 @@ export const it: Dictionary = {
     aiCallIntent: "Forse vuoi chiamare",
     aiCallIntentReason: "Motivo:",
     aiCallIntentNoContacts: "Apri i contatti sul telefono",
+    aiCallIntentFindNumber: "Trova il numero nei contatti",
+    aiCallIntentContactsHint:
+      "SweptMind consulta i contatti del telefono solo per trovare il numero. I contatti restano sul telefono: non viene inviato nulla.",
+    aiCallIntentNoMatch: "Nessuno con questo nome nei contatti",
     aiCallIntentCall: "Chiama",
     aiShoppingTitle: "Distribuzione della lista della spesa",
     aiShoppingApplyAll: "Sposta tutto",
@@ -633,6 +689,20 @@ export const it: Dictionary = {
     completionActionMove: "sposta nella lista",
     completionSelectList: "Seleziona lista",
     completionNoRule: "nessuna regola",
+    inviteSomeone: "Qualcuno",
+    inviteSubtitle: "in SweptMind",
+  },
+  shareNotifications: {
+    taskSharedTitle: "Nuova attività condivisa",
+    taskSharedBody: "Un'attività è stata condivisa con te: “{title}”",
+    taskUpdatedTitle: "Attività condivisa aggiornata",
+    taskUpdatedBody: "La scadenza di “{title}” è cambiata",
+    ownerCompletedTitle: "Attività condivisa completata",
+    ownerCompletedBody: "Il proprietario ha completato “{title}”",
+    ownerDeletedTitle: "Attività condivisa eliminata",
+    ownerDeletedBody: "Il proprietario ha eliminato “{title}”",
+    inviteAcceptedTitle: "Invito accettato",
+    inviteAcceptedBody: "{name} ha accettato il tuo invito a collegarti",
   },
   deleteAccount: {
     title: "Elimina account",
@@ -669,5 +739,19 @@ export const it: Dictionary = {
     noAccessBody:
       "Scrivi a {email} dall'indirizzo email del tuo account. Elimineremo l'account entro 30 giorni.",
     back: "Torna a SweptMind",
+  },
+  errors: {
+    unexpected: "Qualcosa è andato storto. Riprova.",
+    notFound: "Questo elemento non esiste più – forse nel frattempo è stato eliminato.",
+    validation: "Impossibile salvare la modifica – i dati inseriti non sono validi.",
+    conflict: "Questa modifica non è possibile in questo momento. Ricarica la pagina e riprova.",
+    dueDateEndBeforeStart: "La data di fine non può precedere quella di inizio.",
+    circularDependency:
+      "Le attività resterebbero in attesa l'una dell'altra – questa dipendenza non può essere impostata.",
+    inviteUsed: "Questo invito è già stato utilizzato.",
+    inviteExpired: "Questo invito è scaduto.",
+    selfConnection: "Non puoi collegarti con il tuo stesso account.",
+    alreadyConnected: "Questo utente è già tra i tuoi collegamenti.",
+    notConnected: "Questo utente non è tra i tuoi collegamenti.",
   },
 };

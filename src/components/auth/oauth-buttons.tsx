@@ -21,7 +21,8 @@ import {
 const AFTER_SIGN_IN = "/onboarding";
 const noSubscribe = () => () => {};
 
-export function OAuthButtons() {
+/** @param callbackUrl where to go after signing in on the web — a path on this site */
+export function OAuthButtons({ callbackUrl }: { callbackUrl?: string }) {
   const { t } = useTranslations();
   // Google refuses OAuth inside an app's WebView — the app signs in through the system
   // browser and gets back a code (src/lib/native-login.ts)
@@ -40,6 +41,9 @@ export function OAuthButtons() {
       const result = await signIn("native-code", { code, verifier, redirect: false });
       if (result?.ok && !result.error) {
         clearVerifier();
+        // Full load on purpose: the session cookie is new, so the server layout and the
+        // session/Apollo providers have to start over with it
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
         window.location.href = AFTER_SIGN_IN;
       } else {
         toast.error(t("nativeLogin.failed"));
@@ -58,7 +62,7 @@ export function OAuthButtons() {
 
   async function handleGoogle() {
     if (!native) {
-      signIn("google", { callbackUrl: AFTER_SIGN_IN });
+      signIn("google", { callbackUrl: callbackUrl ?? AFTER_SIGN_IN });
       return;
     }
     try {

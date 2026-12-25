@@ -4,7 +4,7 @@ import type { ITagRepository } from "../repositories/tag.repository";
 import type { ILocationRepository } from "../repositories/location.repository";
 import type { IUserRepository } from "../repositories/user.repository";
 import { buildGeofenceRegistrations, type GeofenceRegistration } from "./geofence-registrations";
-import { resolveTimeZone, toLocalDateTime } from "./task-notifications";
+import { localToday } from "./task-notifications";
 
 /**
  * Location reminders as they should be right now. The Android app registers geofences from its
@@ -53,7 +53,7 @@ export class LocationReminderService {
       lists,
       tags,
       locations,
-      today: deviceToday ?? toLocalDateTime(new Date(), resolveTimeZone(timeZone)).date,
+      today: deviceToday ?? localToday(timeZone),
       formatBody,
       maxGeofences: Number.POSITIVE_INFINITY,
     });

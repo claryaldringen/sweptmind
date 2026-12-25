@@ -40,6 +40,8 @@ class GeofencePlugin : Plugin() {
 
     override fun load() {
         geofenceManager = GeofenceManager(context)
+        // Stored geofences the OS refused after a reboot or an app update
+        geofenceManager.restorePendingGeofences()
         // App cold-started from a geofence notification
         activity?.intent?.let { consumeOpenUrl(it) }
     }

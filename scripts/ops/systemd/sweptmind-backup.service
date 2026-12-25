@@ -1,0 +1,18 @@
+[Unit]
+Description=SweptMind backup (PostgreSQL dump + attachments)
+Documentation=file:///opt/sweptmind/scripts/ops/README.md
+After=postgresql.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+# Optional configuration; the script reads the same file itself, so it is not
+# loaded here (EnvironmentFile would not understand quoted values the same way).
+Environment=SWEPTMIND_BACKUP_ENV=/etc/sweptmind/backup.env
+ExecStart=/opt/sweptmind/scripts/ops/backup.sh
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+# A dump of a small database takes seconds; anything this long is stuck.
+TimeoutStartSec=1h

@@ -20,7 +20,6 @@ export interface Dictionary {
     alreadyHaveAccount: string;
     signUpSuccessLoginFailed: string;
     continueGoogle: string;
-    continueFacebook: string;
     forgotPassword: string;
     forgotPasswordTitle: string;
     forgotPasswordDescription: string;
@@ -40,6 +39,19 @@ export interface Dictionary {
     invalidResetToken: string;
     showPassword: string;
     hidePassword: string;
+    tooManyAttempts: string;
+  };
+  /** Password reset: messages of the pages and the text of the e-mails */
+  passwordReset: {
+    unavailable: string;
+    tooManyRequests: string;
+    mailSubject: string;
+    mailIntro: string;
+    mailAction: string;
+    mailExpiry: string;
+    mailIgnore: string;
+    mailNoPasswordBody: string;
+    mailNoPasswordAction: string;
   };
   sidebar: {
     planned: string;
@@ -135,6 +147,7 @@ export interface Dictionary {
     importError: string;
     importEmpty: string;
     importTaskCount: string;
+    importInvalidDates: string;
     importListCount: string;
     importConfirm: string;
     importing: string;
@@ -166,6 +179,8 @@ export interface Dictionary {
     syncing: string;
     syncError: string;
     pendingChanges: string;
+    syncFailedChanges: string;
+    syncFailedDismiss: string;
   };
   landing: {
     tagline: string;
@@ -319,6 +334,7 @@ export interface Dictionary {
     revokeTitle: string;
     revokeDescription: string;
     revoke: string;
+    limitReached: string;
   };
   donate: {
     title: string;
@@ -326,6 +342,8 @@ export interface Dictionary {
     scan: string;
     qrAlt: string;
     account: string;
+    variableSymbol: string;
+    unavailable: string;
     menuItem: string;
   };
   nativeLogin: {
@@ -335,8 +353,23 @@ export interface Dictionary {
     done: string;
     openApp: string;
     expired: string;
-    account: string;
+    confirm: string;
+    confirmHint: string;
+    continue: string;
+    cancel: string;
+    cancelled: string;
     otherAccount: string;
+  };
+  cliAuth: {
+    title: string;
+    confirm: string;
+    description: string;
+    authorize: string;
+    authorizing: string;
+    cancel: string;
+    invalidRequest: string;
+    failed: string;
+    redirecting: string;
   };
   androidApp: {
     title: string;
@@ -435,10 +468,6 @@ export interface Dictionary {
     currentPlan: string;
     freePlan: string;
     premiumPlan: string;
-    monthlyPrice: string;
-    yearlyPrice: string;
-    monthlyPriceCZK: string;
-    yearlyPriceCZK: string;
     yearlyDiscount: string;
     upgrade: string;
     manageSubscription: string;
@@ -447,7 +476,6 @@ export interface Dictionary {
     attachments: string;
     attachmentsDesc: string;
     payByCard: string;
-    payByTransfer: string;
     scanQR: string;
     scanQRDesc: string;
     uploadFile: string;
@@ -460,15 +488,14 @@ export interface Dictionary {
     storageUsed: string;
     fileTooLarge: string;
     storageFull: string;
+    fileTypeNotAllowed: string;
+    uploadFailed: string;
     dragDropHint: string;
     uploading: string;
     monthly: string;
     yearly: string;
-    checkoutSuccess: string;
-    checkoutCancel: string;
     expiresOn: string;
     paymentMethodCard: string;
-    paymentMethodBank: string;
     activeSubscription: string;
     redirecting: string;
     closeQR: string;
@@ -477,6 +504,23 @@ export interface Dictionary {
     paymentFound: string;
     paymentNotFound: string;
     nextCheckIn: string;
+    planMonth: string;
+    planYear: string;
+    buy: string;
+    extend: string;
+    extendDesc: string;
+    prepaidInfo: string;
+    paymentMethodPrepaid: string;
+    renewsOn: string;
+    paymentFailed: string;
+    pendingTitle: string;
+    payableUntil: string;
+    cancelPayment: string;
+    qrAlt: string;
+    account: string;
+    variableSymbol: string;
+    amount: string;
+    paymentError: string;
     aiAnalyzing: string;
     aiNotActionable: string;
     aiSuggestion: string;
@@ -493,6 +537,9 @@ export interface Dictionary {
     aiCallIntent: string;
     aiCallIntentReason: string;
     aiCallIntentNoContacts: string;
+    aiCallIntentFindNumber: string;
+    aiCallIntentContactsHint: string;
+    aiCallIntentNoMatch: string;
     aiCallIntentCall: string;
     aiShoppingTitle: string;
     aiShoppingApplyAll: string;
@@ -584,6 +631,21 @@ export interface Dictionary {
     completionActionMove: string;
     completionSelectList: string;
     completionNoRule: string;
+    inviteSomeone: string;
+    inviteSubtitle: string;
+  };
+  /** Push notifications about shares and connections – sent in the recipient's language. */
+  shareNotifications: {
+    taskSharedTitle: string;
+    taskSharedBody: string;
+    taskUpdatedTitle: string;
+    taskUpdatedBody: string;
+    ownerCompletedTitle: string;
+    ownerCompletedBody: string;
+    ownerDeletedTitle: string;
+    ownerDeletedBody: string;
+    inviteAcceptedTitle: string;
+    inviteAcceptedBody: string;
   };
   deleteAccount: {
     title: string;
@@ -614,6 +676,20 @@ export interface Dictionary {
     noAccessTitle: string;
     noAccessBody: string;
     back: string;
+  };
+  /** Rejections the server explains with a code (src/domain/errors.ts) */
+  errors: {
+    unexpected: string;
+    notFound: string;
+    validation: string;
+    conflict: string;
+    dueDateEndBeforeStart: string;
+    circularDependency: string;
+    inviteUsed: string;
+    inviteExpired: string;
+    selfConnection: string;
+    alreadyConnected: string;
+    notConnected: string;
   };
 }
 

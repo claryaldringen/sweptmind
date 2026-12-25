@@ -1,38 +1,70 @@
-import { auth } from "@/lib/auth";
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { services } from "@/infrastructure/container";
+import { auth } from "@/lib/auth";
+import { buildCliRedirect, isValidCliState, parseCliCallback } from "@/lib/cli-auth";
+import { dictionaries } from "@/lib/i18n/dictionaries";
+import { getRequestLocale } from "@/lib/i18n/server";
+import { MAX_API_TOKENS_PER_USER } from "@/domain/entities/api-token";
+import { CliAuthorize } from "./cli-authorize";
 
+export const dynamic = "force-dynamic";
+export const metadata: Metadata = { robots: { index: false, follow: false } };
+
+/**
+ * Opened in the browser by `sm login` (see src/lib/cli-auth.ts). Nothing happens on the
+ * visit itself — the token is created only after the user presses the button, and it is
+ * only ever sent to the CLI listening on this computer.
+ */
 export default async function CliAuthPage({
   searchParams,
 }: {
-  searchParams: Promise<{ callback?: string }>;
+  searchParams: Promise<{ callback?: string | string[]; state?: string | string[] }>;
 }) {
-  const session = await auth();
   const params = await searchParams;
-  const callbackUrl = params.callback;
+  const dict = dictionaries[await getRequestLocale()];
+  const t = dict.cliAuth;
 
-  if (!session?.user) {
-    const returnUrl = `/cli/auth${callbackUrl ? `?callback=${encodeURIComponent(callbackUrl)}` : ""}`;
-    redirect(`/login?callbackUrl=${encodeURIComponent(returnUrl)}`);
-  }
+  const callback = parseCliCallback(params.callback);
+  const state = params.state;
 
-  // User is authenticated — create token directly and redirect to CLI
-  if (callbackUrl) {
-    const { rawToken } = await services.apiToken.createToken(session.user.id!, "CLI");
-    const url = new URL(callbackUrl);
-    url.searchParams.set("token", rawToken);
-    redirect(url.toString());
+  let content: React.ReactNode;
+  if (!callback || !isValidCliState(state)) {
+    content = <p className="text-sm">{t.invalidRequest}</p>;
+  } else {
+    const session = await auth();
+    if (!session?.user) {
+      const returnUrl = `/cli/auth?${new URLSearchParams({ callback: callback.toString(), state })}`;
+      redirect(`/login?callbackUrl=${encodeURIComponent(returnUrl)}`);
+    }
+
+    const user = session.user.email ?? session.user.name ?? "";
+    content = (
+      <CliAuthorize
+        callback={callback.toString()}
+        state={state}
+        cancelHref={buildCliRedirect(callback, state, { error: "access_denied" })}
+        labels={{
+          confirm: t.confirm.replace("{user}", user),
+          description: t.description,
+          authorize: t.authorize,
+          authorizing: t.authorizing,
+          cancel: t.cancel,
+          failed: t.failed,
+          redirecting: t.redirecting,
+          limitReached: dict.apiTokens.limitReached.replace(
+            "{max}",
+            String(MAX_API_TOKENS_PER_USER),
+          ),
+        }}
+      />
+    );
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center">
-      <div className="text-center">
-        <h1 className="text-2xl font-bold">{"CLI P\u0159ihl\u00e1\u0161en\u00ed"}</h1>
-        <p className="text-muted-foreground mt-2">
-          {"P\u0159ihl\u00e1\u0161en jako "}
-          {session.user.name ?? session.user.email}
-          {". Zav\u0159i toto okno."}
-        </p>
+    <div className="flex min-h-dvh items-center justify-center p-6">
+      <div className="flex w-full max-w-sm flex-col items-center gap-4 text-center">
+        <h1 className="text-xl font-semibold">{t.title}</h1>
+        {content}
       </div>
     </div>
   );

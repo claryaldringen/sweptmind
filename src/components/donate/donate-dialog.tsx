@@ -10,17 +10,28 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { dictionaries, useTranslations } from "@/lib/i18n";
+import { useTranslations } from "@/lib/i18n";
 import { DonationPanel } from "./donation-panel";
 
 const DONATION_INFO = gql`
   query DonationInfo {
     donationInfo {
-      qrCode
+      id
+      qrUrl
       iban
+      account
+      variableSymbol
     }
   }
 `;
+
+interface DonationInfo {
+  id: string;
+  qrUrl: string;
+  iban: string;
+  account: string;
+  variableSymbol: string;
+}
 
 interface DonateDialogProps {
   open: boolean;
@@ -28,11 +39,12 @@ interface DonateDialogProps {
 }
 
 export function DonateDialog({ open, onOpenChange }: DonateDialogProps) {
-  const { t, locale } = useTranslations();
-  const { data, loading } = useQuery<{ donationInfo: { qrCode: string; iban: string } | null }>(
-    DONATION_INFO,
-    { skip: !open },
-  );
+  const { t, locale, dictionary } = useTranslations();
+  // network-only: a donation that has been paid is replaced by a fresh request
+  const { data, loading } = useQuery<{ donationInfo: DonationInfo | null }>(DONATION_INFO, {
+    skip: !open,
+    fetchPolicy: "network-only",
+  });
   const info = data?.donationInfo;
 
   return (
@@ -47,14 +59,18 @@ export function DonateDialog({ open, onOpenChange }: DonateDialogProps) {
         </DialogHeader>
         {info ? (
           <DonationPanel
-            qrCode={info.qrCode}
+            qrUrl={info.qrUrl}
             iban={info.iban}
-            texts={dictionaries[locale].donate}
+            account={info.account}
+            variableSymbol={info.variableSymbol}
+            texts={dictionary.donate}
             showDomesticAccount={locale === "cs"}
             variant="dialog"
           />
+        ) : loading ? (
+          <Loader2 className="text-muted-foreground mx-auto h-6 w-6 animate-spin" />
         ) : (
-          loading && <Loader2 className="text-muted-foreground mx-auto h-6 w-6 animate-spin" />
+          <p className="text-muted-foreground text-sm">{t("donate.unavailable")}</p>
         )}
       </DialogContent>
     </Dialog>

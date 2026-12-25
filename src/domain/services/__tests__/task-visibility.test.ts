@@ -8,43 +8,57 @@ import {
 
 describe("getVisibleDate", () => {
   it("vrátí null pro úkol bez dueDate a bez reminderAt", () => {
-    expect(getVisibleDate({ dueDate: null, reminderAt: null, isCompleted: false })).toBeNull();
+    expect(
+      getVisibleDate({ dueDate: null, reminderAt: null, isCompleted: false }, "2026-03-01"),
+    ).toBeNull();
   });
 
   it("vrátí dueDate pro date-only dueDate", () => {
-    expect(getVisibleDate({ dueDate: "2026-03-10", reminderAt: null, isCompleted: false })).toBe(
-      "2026-03-10",
-    );
+    expect(
+      getVisibleDate({ dueDate: "2026-03-10", reminderAt: null, isCompleted: false }, "2026-03-01"),
+    ).toBe("2026-03-10");
   });
 
   it("vrátí den předem pro dueDate s časem", () => {
     expect(
-      getVisibleDate({ dueDate: "2026-03-10T14:00", reminderAt: null, isCompleted: false }),
+      getVisibleDate(
+        { dueDate: "2026-03-10T14:00", reminderAt: null, isCompleted: false },
+        "2026-03-01",
+      ),
     ).toBe("2026-03-09");
   });
 
   it("reminderAt přebíjí dueDate pravidla", () => {
     expect(
-      getVisibleDate({ dueDate: "2026-03-10", reminderAt: "2026-03-05", isCompleted: false }),
+      getVisibleDate(
+        { dueDate: "2026-03-10", reminderAt: "2026-03-05", isCompleted: false },
+        "2026-03-01",
+      ),
     ).toBe("2026-03-05");
   });
 
   it("reminderAt přebíjí i dueDate s časem", () => {
     expect(
-      getVisibleDate({ dueDate: "2026-03-10T14:00", reminderAt: "2026-03-07", isCompleted: false }),
+      getVisibleDate(
+        { dueDate: "2026-03-10T14:00", reminderAt: "2026-03-07", isCompleted: false },
+        "2026-03-01",
+      ),
     ).toBe("2026-03-07");
   });
 
   it("vrátí den předem přes hranici roku pro dueDate s časem", () => {
     expect(
-      getVisibleDate({ dueDate: "2026-01-01T08:00", reminderAt: null, isCompleted: false }),
+      getVisibleDate(
+        { dueDate: "2026-01-01T08:00", reminderAt: null, isCompleted: false },
+        "2026-03-01",
+      ),
     ).toBe("2025-12-31");
   });
 
   it("vrátí reminderAt i bez dueDate", () => {
-    expect(getVisibleDate({ dueDate: null, reminderAt: "2026-06-15", isCompleted: false })).toBe(
-      "2026-06-15",
-    );
+    expect(
+      getVisibleDate({ dueDate: null, reminderAt: "2026-06-15", isCompleted: false }, "2026-03-01"),
+    ).toBe("2026-06-15");
   });
 });
 
@@ -193,36 +207,45 @@ describe("isFutureTask", () => {
 describe("isFutureTask — dependency blocking", () => {
   it("returns true when task is blocked by incomplete task", () => {
     expect(
-      isFutureTask({
-        dueDate: null,
-        reminderAt: null,
-        isCompleted: false,
-        blockedByTaskId: "blocker-1",
-        blockedByTaskIsCompleted: false,
-      }),
+      isFutureTask(
+        {
+          dueDate: null,
+          reminderAt: null,
+          isCompleted: false,
+          blockedByTaskId: "blocker-1",
+          blockedByTaskIsCompleted: false,
+        },
+        "2026-03-05",
+      ),
     ).toBe(true);
   });
 
   it("returns false when blocking task is completed", () => {
     expect(
-      isFutureTask({
-        dueDate: null,
-        reminderAt: null,
-        isCompleted: false,
-        blockedByTaskId: "blocker-1",
-        blockedByTaskIsCompleted: true,
-      }),
+      isFutureTask(
+        {
+          dueDate: null,
+          reminderAt: null,
+          isCompleted: false,
+          blockedByTaskId: "blocker-1",
+          blockedByTaskIsCompleted: true,
+        },
+        "2026-03-05",
+      ),
     ).toBe(false);
   });
 
   it("returns false when no dependency", () => {
     expect(
-      isFutureTask({
-        dueDate: null,
-        reminderAt: null,
-        isCompleted: false,
-        blockedByTaskId: null,
-      }),
+      isFutureTask(
+        {
+          dueDate: null,
+          reminderAt: null,
+          isCompleted: false,
+          blockedByTaskId: null,
+        },
+        "2026-03-05",
+      ),
     ).toBe(false);
   });
 });
@@ -301,5 +324,33 @@ describe("compareFutureTasks", () => {
         }),
       ]),
     ).toEqual(["unblocked", "blocked"]);
+  });
+});
+
+describe("dnešek je vždy místní datum uživatele", () => {
+  // Praha, 00:30 místního času 6. 3. = 23:30 UTC 5. 3. — úkol na 6. 3. už není budoucí
+  it("úkol s termínem dnes není po místní půlnoci budoucí", () => {
+    const task = { dueDate: "2026-03-06", reminderAt: null, isCompleted: false };
+    expect(isFutureTask(task, "2026-03-06")).toBe(false);
+    expect(isFutureTask(task, "2026-03-05")).toBe(true);
+  });
+
+  it("připomenutí s časem (starší klienti) úkol ve svůj den neskryje", () => {
+    const task = { dueDate: "2026-12-24", reminderAt: "2026-12-23T09:00", isCompleted: false };
+    expect(getVisibleDate(task, "2026-12-23")).toBe("2026-12-23");
+    expect(isFutureTask(task, "2026-12-23")).toBe(false);
+    expect(isFutureTask(task, "2026-12-22")).toBe(true);
+  });
+
+  it("opakovaný úkol s prošlým termínem se počítá od předaného dneška", () => {
+    const task = {
+      dueDate: "2026-03-01",
+      reminderAt: null,
+      isCompleted: false,
+      recurrence: "WEEKLY:1", // pondělí; 2026-03-09 je pondělí
+    };
+    expect(getVisibleDate(task, "2026-03-09")).toBe("2026-03-09");
+    expect(isFutureTask(task, "2026-03-09")).toBe(false);
+    expect(isFutureTask(task, "2026-03-08")).toBe(true);
   });
 });

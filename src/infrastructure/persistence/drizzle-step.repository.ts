@@ -1,4 +1,4 @@
-import { eq, asc, desc, inArray } from "drizzle-orm";
+import { eq, and, asc, desc, inArray, sql, type SQL } from "drizzle-orm";
 import type { Database } from "@/server/db";
 import * as schema from "@/server/db/schema";
 import type { Step } from "@/domain/entities/task";
@@ -63,12 +63,33 @@ export class DrizzleStepRepository implements IStepRepository {
     await this.db.delete(schema.steps).where(eq(schema.steps.id, id));
   }
 
-  async deleteMany(ids: string[]): Promise<void> {
+  async deleteMany(ids: string[], userId: string): Promise<void> {
     if (ids.length === 0) return;
-    await this.db.delete(schema.steps).where(inArray(schema.steps.id, ids));
+    const ownedTaskIds = this.db
+      .select({ id: schema.tasks.id })
+      .from(schema.tasks)
+      .where(eq(schema.tasks.userId, userId));
+    await this.db
+      .delete(schema.steps)
+      .where(and(inArray(schema.steps.id, ids), inArray(schema.steps.taskId, ownedTaskIds)));
   }
 
-  async updateSortOrder(id: string, sortOrder: number): Promise<void> {
-    await this.db.update(schema.steps).set({ sortOrder }).where(eq(schema.steps.id, id));
+  async reorder(taskId: string, items: { id: string; sortOrder: number }[]): Promise<void> {
+    if (items.length === 0) return;
+    const cases: SQL[] = items.map(
+      (item) => sql`when ${schema.steps.id} = ${item.id} then ${item.sortOrder}::integer`,
+    );
+    await this.db
+      .update(schema.steps)
+      .set({ sortOrder: sql`case ${sql.join(cases, sql` `)} else ${schema.steps.sortOrder} end` })
+      .where(
+        and(
+          inArray(
+            schema.steps.id,
+            items.map((item) => item.id),
+          ),
+          eq(schema.steps.taskId, taskId),
+        ),
+      );
   }
 }

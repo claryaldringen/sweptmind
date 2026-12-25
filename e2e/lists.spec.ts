@@ -1,46 +1,61 @@
 import { test, expect } from "./fixtures";
+import { gql } from "./helpers";
+
+async function listIdByName(page: import("@playwright/test").Page, name: string) {
+  const data = await gql<{ lists: { id: string; name: string }[] }>(
+    page,
+    `query { lists { id name } }`,
+  );
+  return data.lists.find((l) => l.name === name)?.id ?? null;
+}
 
 test.describe("List management", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto("/planned");
+    await expect(page.getByRole("heading", { name: "Planned" })).toBeVisible();
   });
 
   test("creates a new list", async ({ page }) => {
     const listName = `E2E List ${Date.now()}`;
 
-    // Click "New list" button in sidebar
     await page.getByRole("button", { name: "New list" }).click();
-
-    // Fill in the dialog
     await page.getByPlaceholder("List name").fill(listName);
     await page.getByRole("button", { name: "Create" }).click();
 
-    // Should redirect to the new list and it should appear in sidebar
+    // Opens the new list, which is also in the sidebar
     await expect(page).toHaveURL(/\/lists\//);
-    await expect(page.getByText(listName)).toBeVisible();
+    const sidebar = page.getByRole("complementary");
+    await expect(sidebar.getByRole("link", { name: listName })).toBeVisible();
+    await expect(page.getByPlaceholder("Add task")).toBeVisible();
+
+    const id = await listIdByName(page, listName);
+    expect(id).not.toBeNull();
+    expect(page.url()).toContain(id!);
+    await gql(page, `mutation ($id: String!) { deleteList(id: $id) }`, { id });
   });
 
   test("deletes a list with confirmation", async ({ page }) => {
-    // First create a list to delete
     const listName = `Delete List ${Date.now()}`;
     await page.getByRole("button", { name: "New list" }).click();
     await page.getByPlaceholder("List name").fill(listName);
     await page.getByRole("button", { name: "Create" }).click();
     await expect(page).toHaveURL(/\/lists\//);
-    await expect(page.getByText(listName)).toBeVisible();
+    const sidebarLink = page.getByRole("complementary").getByRole("link", { name: listName });
+    await expect(sidebarLink).toBeVisible();
+    await expect.poll(() => listIdByName(page, listName)).not.toBeNull();
 
-    // Open the list dropdown menu — it's the ghost icon-size button with aria-haspopup
-    const moreButton = page.locator('button[data-variant="ghost"][data-size="icon"][aria-haspopup="menu"]');
-    await moreButton.click();
-
-    // Click "Delete list" menuitem in the dropdown
+    // List menu → Delete list → confirm
+    await page.getByRole("main").locator('button[aria-haspopup="menu"][data-size="icon"]').click();
     await page.getByRole("menuitem", { name: "Delete list" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog.getByText("Are you sure?")).toBeVisible();
+    await dialog.getByRole("button", { name: "Delete" }).click();
 
-    // Confirmation dialog
-    await expect(page.getByText("Are you sure?")).toBeVisible();
-    await page.getByRole("button", { name: "Delete" }).click();
-
-    // List should be gone from sidebar
-    await expect(page.getByRole("link", { name: listName })).not.toBeVisible();
+    // Gone from the sidebar and from the server, and it stays gone after a reload
+    await expect(sidebarLink).toHaveCount(0);
+    await expect.poll(() => listIdByName(page, listName)).toBeNull();
+    await page.reload();
+    await expect(page.getByRole("complementary").getByRole("link").first()).toBeVisible();
+    await expect(sidebarLink).toHaveCount(0);
   });
 });

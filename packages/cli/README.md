@@ -12,7 +12,7 @@ npm install -g sweptmind-cli
 
 ## Authentication
 
-**OAuth (interactive):** Opens your browser for Google/Facebook login and exchanges the session for an API token.
+**Browser (interactive):** Opens your browser, where you sign in and confirm that the CLI may access your account; the CLI then receives an API token on a local (loopback) address.
 
 ```bash
 sm login
@@ -45,7 +45,7 @@ Use `sm <command> --help` for detailed usage of any command.
 | Command    | Description                   |
 | ---------- | ----------------------------- |
 | `login`    | Authenticate with SweptMind   |
-| `logout`   | Clear stored credentials      |
+| `logout`   | Revoke and clear the token    |
 | `whoami`   | Show the current user         |
 
 ### Tasks
