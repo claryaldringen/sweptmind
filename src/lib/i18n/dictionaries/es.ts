@@ -393,7 +393,7 @@ export const es: Dictionary = {
     expired: "El inicio de sesión ha caducado. Inténtalo de nuevo desde la app.",
     confirm: "¿Iniciar sesión en la app SweptMind como {account}?",
     confirmHint:
-      "Continúa solo si acabas de iniciar el acceso desde la app SweptMind en este dispositivo.",
+      "Continúa solo si acabas de empezar a iniciar sesión desde la app SweptMind en este dispositivo.",
     continue: "Continuar",
     cancel: "Cancelar",
     cancelled: "Inicio de sesión cancelado. Puedes cerrar esta ventana.",
@@ -563,7 +563,7 @@ export const es: Dictionary = {
     planMonth: "1 mes",
     planYear: "1 año",
     buy: "Continuar al pago",
-    extend: "Ampliar Premium",
+    extend: "Prolongar Premium",
     extendDesc:
       "El nuevo periodo empieza cuando termina el actual, así que pagar antes no te cuesta nada.",
     prepaidInfo: "Un único pago por transferencia o con tarjeta. Nada se renueva automáticamente.",
@@ -747,17 +747,17 @@ export const es: Dictionary = {
     back: "Volver a SweptMind",
   },
   errors: {
-    unexpected: "Algo salió mal. Inténtalo de nuevo.",
+    unexpected: "Algo ha salido mal. Inténtalo de nuevo.",
     notFound: "Este elemento ya no existe – puede que se haya eliminado entretanto.",
     validation: "No se pudo guardar el cambio – los datos introducidos no son válidos.",
     conflict: "Este cambio no se puede hacer ahora. Recarga la página e inténtalo de nuevo.",
-    dueDateEndBeforeStart: "El final del plazo no puede ser anterior a su inicio.",
+    dueDateEndBeforeStart: "La fecha de fin no puede ser anterior a la de inicio.",
     circularDependency:
       "Las tareas se esperarían entre sí – esta dependencia no se puede establecer.",
     inviteUsed: "Esta invitación ya se ha utilizado.",
     inviteExpired: "Esta invitación ha caducado.",
-    selfConnection: "No puedes conectarte contigo mismo.",
-    alreadyConnected: "Ya estás conectado con este usuario.",
-    notConnected: "No estás conectado con este usuario.",
+    selfConnection: "No puedes conectarte con tu propia cuenta.",
+    alreadyConnected: "Este usuario ya está entre tus conexiones.",
+    notConnected: "Este usuario no está entre tus conexiones.",
   },
 };

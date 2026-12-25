@@ -44,21 +44,21 @@ export const fr: Dictionary = {
     invalidResetToken: "Lien de réinitialisation invalide ou expiré.",
     showPassword: "Afficher le mot de passe",
     hidePassword: "Masquer le mot de passe",
-    tooManyAttempts: "Trop de tentatives de connexion. Réessaie dans un moment.",
+    tooManyAttempts: "Trop de tentatives de connexion. Réessayez dans un moment.",
   },
   passwordReset: {
     unavailable:
-      "La réinitialisation du mot de passe par e-mail n'est pas disponible pour le moment – l'envoi d'e-mails n'est pas configuré dans l'application. Si ton compte est lié à Google, connecte-toi avec Google.",
-    tooManyRequests: "Trop de demandes de réinitialisation du mot de passe. Réessaie plus tard.",
+      "La réinitialisation du mot de passe par e-mail n'est pas disponible pour le moment – l'envoi d'e-mails n'est pas configuré dans l'application. Si votre compte est lié à Google, connectez-vous avec Google.",
+    tooManyRequests: "Trop de demandes de réinitialisation du mot de passe. Réessayez plus tard.",
     mailSubject: "Réinitialisation du mot de passe SweptMind",
     mailIntro:
-      "Quelqu'un – très probablement toi – a demandé la réinitialisation du mot de passe de ton compte SweptMind.",
+      "Quelqu'un – très probablement vous – a demandé la réinitialisation du mot de passe de votre compte SweptMind.",
     mailAction: "Définir un nouveau mot de passe",
     mailExpiry: "Le lien est valable {minutes} minutes et ne peut être utilisé qu'une seule fois.",
     mailIgnore:
-      "Si tu n'as pas demandé cette réinitialisation, ignore cet e-mail – rien n'a changé sur ton compte.",
+      "Si vous n'avez pas demandé cette réinitialisation, ignorez cet e-mail – rien n'a changé sur votre compte.",
     mailNoPasswordBody:
-      "Quelqu'un – très probablement toi – a demandé la réinitialisation du mot de passe de ton compte SweptMind. Ce compte n'a toutefois pas de mot de passe – tu t'y connectes avec Google.",
+      "Quelqu'un – très probablement vous – a demandé la réinitialisation du mot de passe de votre compte SweptMind. Ce compte n'a toutefois pas de mot de passe – vous vous y connectez avec Google.",
     mailNoPasswordAction: "Se connecter à SweptMind",
   },
   sidebar: {
@@ -163,7 +163,7 @@ export const fr: Dictionary = {
     importEmpty: "Le fichier CSV ne contient aucune tâche.",
     importTaskCount: "{count} tâches",
     importInvalidDates:
-      "La date de {count} tâches n’a pas pu être lue (par ex. « {example} ») – elles seront importées sans échéance.",
+      "La date de {count} tâches n'a pas pu être lue (par ex. « {example} ») – elles seront importées sans échéance.",
     importListCount: "{count} listes",
     importConfirm: "Importer",
     importing: "Import en cours...",
@@ -197,7 +197,7 @@ export const fr: Dictionary = {
     syncError: "Échec de la synchronisation",
     pendingChanges: "{count} modifications en attente",
     syncFailedChanges:
-      "Certaines modifications hors ligne n’ont pas pu être enregistrées ({count})",
+      "Certaines modifications hors ligne n'ont pas pu être enregistrées ({count})",
     syncFailedDismiss: "Fermer",
   },
   landing: {
@@ -374,7 +374,7 @@ export const fr: Dictionary = {
     revokeDescription:
       "Le jeton « {name} » sera définitivement supprimé. Tous les appareils qui l'utilisent seront déconnectés.",
     revoke: "Révoquer",
-    limitReached: "Tu as déjà le nombre maximal de jetons ({max}). Révoques-en un d’abord.",
+    limitReached: "Vous avez déjà le nombre maximal de jetons ({max}). Révoquez-en un d'abord.",
   },
   donate: {
     title: "Soutenez SweptMind",
@@ -405,13 +405,14 @@ export const fr: Dictionary = {
     title: "Connexion à SweptMind CLI",
     confirm: "Autoriser SweptMind CLI à accéder au compte {user} ?",
     description:
-      "L’outil en ligne de commande de cet ordinateur aura accès à tes tâches et à tes listes. Continue seulement si tu viens de lancer « sm login ». Tu peux révoquer l’accès à tout moment dans les Paramètres.",
+      "L'outil en ligne de commande de cet ordinateur aura accès à vos tâches et à vos listes. Ne continuez que si vous venez de lancer « sm login ». Vous pouvez révoquer l'accès à tout moment dans les Paramètres.",
     authorize: "Autoriser",
     authorizing: "Autorisation…",
     cancel: "Annuler",
-    invalidRequest: "Ce lien de connexion n’est pas valide. Relance « sm login » dans le terminal.",
-    failed: "La connexion de la CLI a échoué, réessaie.",
-    redirecting: "C’est fait, retour au terminal…",
+    invalidRequest:
+      "Ce lien de connexion n'est pas valide. Relancez « sm login » dans le terminal.",
+    failed: "La connexion de la CLI a échoué, réessayez.",
+    redirecting: "C'est fait, retour au terminal…",
   },
   androidApp: {
     title: "Application Android",
@@ -576,7 +577,7 @@ export const fr: Dictionary = {
     pendingTitle: "En attente de votre paiement",
     payableUntil: "à payer avant le {date}",
     cancelPayment: "Annuler ce paiement",
-    qrAlt: "QR code pour le virement",
+    qrAlt: "Code QR pour le virement",
     account: "Numéro de compte",
     variableSymbol: "Symbole variable",
     amount: "Montant",
@@ -704,7 +705,7 @@ export const fr: Dictionary = {
     taskSharedTitle: "Nouvelle tâche partagée",
     taskSharedBody: "Une tâche a été partagée avec vous : « {title} »",
     taskUpdatedTitle: "Tâche partagée modifiée",
-    taskUpdatedBody: "La date de « {title} » a changé",
+    taskUpdatedBody: "L'échéance de « {title} » a changé",
     ownerCompletedTitle: "Tâche partagée terminée",
     ownerCompletedBody: "Le propriétaire a terminé « {title} »",
     ownerDeletedTitle: "Tâche partagée supprimée",
@@ -749,18 +750,18 @@ export const fr: Dictionary = {
     back: "Retour à SweptMind",
   },
   errors: {
-    unexpected: "Une erreur s'est produite. Réessaie.",
+    unexpected: "Une erreur s'est produite. Réessayez.",
     notFound: "Cet élément n'existe plus – il a peut-être été supprimé entre-temps.",
     validation:
       "La modification n'a pas pu être enregistrée – les données saisies ne sont pas valides.",
-    conflict: "Cette modification est impossible pour le moment. Recharge la page et réessaie.",
-    dueDateEndBeforeStart: "La fin de l'échéance ne peut pas précéder son début.",
+    conflict: "Cette modification est impossible pour le moment. Rechargez la page et réessayez.",
+    dueDateEndBeforeStart: "La date de fin ne peut pas précéder la date de début.",
     circularDependency:
-      "Les tâches s'attendraient l'une l'autre – cette dépendance ne peut pas être définie.",
+      "Les tâches s'attendraient mutuellement – cette dépendance ne peut pas être définie.",
     inviteUsed: "Cette invitation a déjà été utilisée.",
     inviteExpired: "Cette invitation a expiré.",
-    selfConnection: "Tu ne peux pas te connecter avec toi-même.",
-    alreadyConnected: "Tu es déjà connecté(e) avec cet utilisateur.",
-    notConnected: "Tu n'es pas connecté(e) avec cet utilisateur.",
+    selfConnection: "Vous ne pouvez pas vous ajouter vous-même.",
+    alreadyConnected: "Cet utilisateur fait déjà partie de vos contacts.",
+    notConnected: "Cet utilisateur ne fait pas partie de vos contacts.",
   },
 };
