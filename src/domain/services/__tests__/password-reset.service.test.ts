@@ -26,11 +26,22 @@ class FakeTokenRepo implements IPasswordResetTokenRepository {
     const row = this.rows.find((r) => r.tokenHash === tokenHash && r.expiresAt > now);
     return row?.userId ?? null;
   }
-  /** Finds and deletes in one step, like DELETE … RETURNING */
-  async consume(tokenHash: string, now: Date) {
+  /** Stores the password of the user whose token was taken; may fail like a database */
+  setPassword: (userId: string, hashedPassword: string) => Promise<void> = async () => {};
+
+  /** One transaction: the token goes only if the password was stored */
+  async consumeAndSetPassword(tokenHash: string, now: Date, hashedPassword: string) {
     const row = this.rows.find((r) => r.tokenHash === tokenHash && r.expiresAt > now);
     if (!row) return null;
+    // Taken at once, so a concurrent request finds nothing (the row lock of DELETE)
     this.rows = this.rows.filter((r) => r !== row);
+    try {
+      await this.setPassword(row.userId, hashedPassword);
+    } catch (err) {
+      // Rollback
+      this.rows.push(row);
+      throw err;
+    }
     return row.userId;
   }
   async deleteForUser(userId: string) {
@@ -71,6 +82,9 @@ describe("PasswordResetService", () => {
   let user: User | undefined;
   let users: PasswordResetUserStore;
   let tokens: FakeTokenRepo;
+  let setPassword: ReturnType<
+    typeof vi.fn<(userId: string, hashedPassword: string) => Promise<void>>
+  >;
   let sent: MailMessage[];
   let composed: PasswordResetMail[];
   let mailer: IMailer;
@@ -93,11 +107,12 @@ describe("PasswordResetService", () => {
     users = {
       findByEmail: vi.fn(async () => user),
       getLocale: vi.fn(async () => null),
-      updatePassword: vi.fn(async (_id: string, hashedPassword: string) => {
-        if (user) user = { ...user, hashedPassword };
-      }),
     };
+    setPassword = vi.fn(async (_id: string, hashedPassword: string) => {
+      if (user) user = { ...user, hashedPassword };
+    });
     tokens = new FakeTokenRepo();
+    tokens.setPassword = setPassword;
     sent = [];
     composed = [];
     configured = true;
@@ -243,7 +258,7 @@ describe("PasswordResetService", () => {
       await expect(service.isTokenValid(token)).resolves.toBe(true);
       await expect(service.resetPassword(token, "new-password")).resolves.toBe(true);
 
-      expect(users.updatePassword).toHaveBeenCalledWith("user-1", "hash(new-password)#1");
+      expect(setPassword).toHaveBeenCalledWith("user-1", "hash(new-password)#1");
     });
 
     it("token jde použít jen jednou", async () => {
@@ -253,7 +268,7 @@ describe("PasswordResetService", () => {
       await expect(service.isTokenValid(token)).resolves.toBe(false);
       await expect(service.resetPassword(token, "another-password")).resolves.toBe(false);
 
-      expect(users.updatePassword).toHaveBeenCalledTimes(1);
+      expect(setPassword).toHaveBeenCalledTimes(1);
       expect(tokens.rows).toEqual([]);
     });
 
@@ -266,7 +281,28 @@ describe("PasswordResetService", () => {
       ]);
 
       expect(results.filter(Boolean)).toHaveLength(1);
-      expect(users.updatePassword).toHaveBeenCalledTimes(1);
+      expect(setPassword).toHaveBeenCalledTimes(1);
+    });
+
+    it("když se heslo nepodaří uložit, token zůstane platný a heslo staré", async () => {
+      const token = await requestToken();
+      setPassword.mockRejectedValueOnce(new Error("connection lost"));
+
+      await expect(service.resetPassword(token, "new-password")).rejects.toThrow("connection lost");
+
+      expect(user!.hashedPassword).toBe("old-hash");
+      await expect(service.isTokenValid(token)).resolves.toBe(true);
+      // The same link works on the next attempt
+      await expect(service.resetPassword(token, "new-password")).resolves.toBe(true);
+      expect(user!.hashedPassword).toMatch(/^hash\(new-password\)/);
+      expect(tokens.rows).toEqual([]);
+    });
+
+    it("token smazaného účtu heslo nikomu nenastaví", async () => {
+      const token = await requestToken();
+      vi.spyOn(tokens, "consumeAndSetPassword").mockResolvedValueOnce(null);
+
+      await expect(service.resetPassword(token, "new-password")).resolves.toBe(false);
     });
 
     it("po 60 minutách token přestane platit", async () => {
@@ -278,7 +314,7 @@ describe("PasswordResetService", () => {
       now = new Date(now.getTime() + 1);
       await expect(service.isTokenValid(token)).resolves.toBe(false);
       await expect(service.resetPassword(token, "new-password")).resolves.toBe(false);
-      expect(users.updatePassword).not.toHaveBeenCalled();
+      expect(setPassword).not.toHaveBeenCalled();
     });
 
     it("nový token zneplatní starší token téhož uživatele", async () => {
@@ -286,7 +322,7 @@ describe("PasswordResetService", () => {
       const newer = await requestToken();
 
       await expect(service.resetPassword(older, "new-password")).resolves.toBe(false);
-      expect(users.updatePassword).not.toHaveBeenCalled();
+      expect(setPassword).not.toHaveBeenCalled();
       await expect(service.resetPassword(newer, "new-password")).resolves.toBe(true);
     });
 
@@ -301,7 +337,7 @@ describe("PasswordResetService", () => {
       }
 
       expect(hashCalls).toBe(0);
-      expect(users.updatePassword).not.toHaveBeenCalled();
+      expect(setPassword).not.toHaveBeenCalled();
       // Only the well-formed one reaches the database at all
       expect(new Set(findUserId.mock.calls.map(([hash]) => hash))).toEqual(
         new Set([sha256(flipped)]),

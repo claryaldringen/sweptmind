@@ -10,6 +10,7 @@ import { services } from "@/infrastructure/container";
 import { verifyNativeLoginCode } from "@/lib/native-login";
 import { checkRateLimit, getClientIp, resetRateLimit } from "@/lib/rate-limit";
 import { checkSessionVersion, sessionVersion } from "@/lib/session-version";
+import { PASSWORD_MAX_LENGTH } from "@/lib/validators";
 
 declare module "next-auth" {
   interface User {
@@ -37,7 +38,6 @@ const isDevelopment = process.env.NODE_ENV === "development";
 /** Password guessing: attempts per address and per account (the latter only failed ones) */
 const LOGIN_IP_LIMIT = { maxRequests: isDevelopment ? 1000 : 30, windowMs: 15 * 60 * 1000 };
 const LOGIN_EMAIL_LIMIT = { maxRequests: isDevelopment ? 1000 : 10, windowMs: 15 * 60 * 1000 };
-const MAX_PASSWORD_LENGTH = 128;
 
 /** The sign-in form shows "too many attempts" for this code instead of "wrong password". */
 class TooManyAttemptsError extends CredentialsSignin {
@@ -70,7 +70,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         const email = credentials?.email;
         const password = credentials?.password;
         if (typeof email !== "string" || typeof password !== "string") return null;
-        if (!email || !password || password.length > MAX_PASSWORD_LENGTH) return null;
+        if (!email || !password || password.length > PASSWORD_MAX_LENGTH) return null;
 
         const emailKey = `login:email:${email.trim().toLowerCase()}`;
         const ipAllowed = checkRateLimit(

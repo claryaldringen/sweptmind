@@ -46,19 +46,36 @@ export class DrizzlePasswordResetTokenRepository implements IPasswordResetTokenR
     return row ? row.identifier.slice(PREFIX.length) : null;
   }
 
-  async consume(tokenHash: string, now: Date): Promise<string | null> {
+  async consumeAndSetPassword(
+    tokenHash: string,
+    now: Date,
+    hashedPassword: string,
+  ): Promise<string | null> {
     const tokens = schema.verificationTokens;
-    const [row] = await this.db
-      .delete(tokens)
-      .where(
-        and(
-          eq(tokens.token, tokenHash),
-          like(tokens.identifier, `${PREFIX}%`),
-          gt(tokens.expires, now),
-        ),
-      )
-      .returning({ identifier: tokens.identifier });
-    return row ? row.identifier.slice(PREFIX.length) : null;
+    return this.db.transaction(async (tx) => {
+      // DELETE locks the row: a concurrent request with the same token waits here and
+      // finds nothing once this transaction commits (or the token again if it rolls back)
+      const [row] = await tx
+        .delete(tokens)
+        .where(
+          and(
+            eq(tokens.token, tokenHash),
+            like(tokens.identifier, `${PREFIX}%`),
+            gt(tokens.expires, now),
+          ),
+        )
+        .returning({ identifier: tokens.identifier });
+      if (!row) return null;
+
+      const userId = row.identifier.slice(PREFIX.length);
+      const [user] = await tx
+        .update(schema.users)
+        .set({ hashedPassword })
+        .where(eq(schema.users.id, userId))
+        .returning({ id: schema.users.id });
+      // The account was deleted in the meantime – the token is gone with it
+      return user ? user.id : null;
+    });
   }
 
   async deleteForUser(userId: string): Promise<void> {

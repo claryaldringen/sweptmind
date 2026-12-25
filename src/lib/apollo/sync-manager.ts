@@ -7,6 +7,11 @@ import { MutationQueue } from "./mutation-queue";
 export type SyncState = "idle" | "syncing" | "error";
 
 export interface SyncSnapshot {
+  /**
+   * "syncing" from the moment queued mutations can be sent (online) until the queue is
+   * empty and the replay – including its final refetch – has finished. That covers the
+   * wait before the replay starts, so the UI never shows "all done" over a full queue.
+   */
   state: SyncState;
   /** Mutations waiting to be sent */
   pendingCount: number;
@@ -65,6 +70,8 @@ export class SyncManager {
   private listeners = new Set<Listener>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private replaying = false;
+  /** A replay was asked for while another one was running */
+  private replayRequested = false;
   private retryAttempt = 0;
   private listening = false;
   /** Bumped by clear() so a replay in flight stops touching the queue */
@@ -82,16 +89,22 @@ export class SyncManager {
     if (typeof window === "undefined" || this.listening) return;
     this.listening = true;
 
-    window.addEventListener("online", () => {
-      this.retryAttempt = 0;
-      this.scheduleReplay();
-    });
+    window.addEventListener("online", () => this.handleOnline());
+    window.addEventListener("offline", () => this.notify());
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && this.pending > 0) this.scheduleReplay();
     });
 
     // Mutations queued before the app was closed: replay them now, not on the next `online` event
     void this.start();
+  }
+
+  /** The connection is back: a fresh round of attempts, shown as syncing right away. */
+  handleOnline() {
+    this.retryAttempt = 0;
+    if (this.state === "error") this.state = "idle";
+    this.scheduleReplay();
+    this.notify();
   }
 
   /** Loads the persisted queue size and replays whatever is waiting. */
@@ -113,7 +126,14 @@ export class SyncManager {
   }
 
   getSnapshot(): SyncSnapshot {
-    return { state: this.state, pendingCount: this.pending, failedCount: this.failed };
+    // Online with a non-empty queue means a replay is on its way (debounce, retry, another
+    // tab) – for the user that already is syncing
+    const waiting = this.state === "idle" && this.pending > 0 && this.online;
+    return {
+      state: waiting ? "syncing" : this.state,
+      pendingCount: this.pending,
+      failedCount: this.failed,
+    };
   }
 
   subscribe(listener: Listener): () => void {
@@ -179,6 +199,7 @@ export class SyncManager {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.retryAttempt = 0;
+    this.replayRequested = false;
     this.pending = 0;
     this.failed = 0;
     this.state = "idle";
@@ -204,7 +225,12 @@ export class SyncManager {
   }
 
   async replay(): Promise<void> {
-    if (!this.client || this.replaying || !this.online) return;
+    if (!this.client || !this.online) return;
+    if (this.replaying) {
+      // The running replay may already be past its last look at the queue
+      this.replayRequested = true;
+      return;
+    }
     this.replaying = true;
     try {
       const locks = this.locks === undefined ? defaultLocks() : this.locks;
@@ -223,6 +249,11 @@ export class SyncManager {
       });
     } finally {
       this.replaying = false;
+      if (this.replayRequested) {
+        this.replayRequested = false;
+        // Something was queued too late for this run and nothing else is scheduled for it
+        if (this.pending > 0 && !this.timer && this.state !== "error") this.scheduleReplay(0);
+      }
     }
   }
 

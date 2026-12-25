@@ -145,13 +145,59 @@ describe("offline link", () => {
     ]);
   });
 
-  it("answers a queued mutation without optimisticResponse with empty data", async () => {
-    const { sync, client } = setup({ shouldQueue: true });
+  it("answers a queued mutation without optimisticResponse with null fields, quietly", async () => {
+    const { sync, client, readTask } = setup({ shouldQueue: true });
+    // Apollo reports "Missing field … while writing result" through console.error
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const update = vi.fn();
 
-    const result = await client.mutate({ mutation: TOGGLE, variables: { id: "t1" } });
+    try {
+      const result = await client.mutate({
+        mutation: gql`
+          mutation ToggleTwo($id: String!) {
+            toggleTaskCompleted(id: $id) {
+              id
+              isCompleted
+            }
+            second: toggleTaskCompleted(id: $id) {
+              id
+            }
+          }
+        `,
+        variables: { id: "t1" },
+        update,
+      });
 
-    expect(sync.enqueue).toHaveBeenCalledTimes(1);
-    expect(result.data ?? null).toBeNull();
+      expect(sync.enqueue).toHaveBeenCalledTimes(1);
+      expect(result.data).toEqual({ toggleTaskCompleted: null, second: null });
+      expect(update.mock.calls[0][1].data).toEqual({ toggleTaskCompleted: null, second: null });
+      expect(readTask().isCompleted).toBe(false);
+      expect(consoleError).not.toHaveBeenCalled();
+      expect(consoleWarn).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+      consoleWarn.mockRestore();
+    }
+  });
+
+  it("still reports a field missing from a real server answer", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { client } = setup({
+      shouldQueue: false,
+      network: () =>
+        new Observable((observer) => {
+          observer.next({ data: {} });
+          observer.complete();
+        }),
+    });
+
+    try {
+      await client.mutate({ mutation: TOGGLE, variables: { id: "t1" } });
+      expect(consoleError).toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 
   it("forwards mutations when online and nothing is pending", async () => {

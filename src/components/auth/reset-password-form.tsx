@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { registerSchema } from "@/lib/validators";
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/lib/validators";
 import { useTranslations } from "@/lib/i18n";
 
 const RESET_PASSWORD = `
@@ -16,8 +16,8 @@ const RESET_PASSWORD = `
 `;
 
 // Same rule as registration
-const MIN_LENGTH = registerSchema.shape.password.minLength ?? 8;
-const MAX_LENGTH = registerSchema.shape.password.maxLength ?? 128;
+const MIN_LENGTH = PASSWORD_MIN_LENGTH;
+const MAX_LENGTH = PASSWORD_MAX_LENGTH;
 
 /** @param token the token from the e-mail, or null when the server found it invalid or expired */
 export function ResetPasswordForm({ token }: { token: string | null }) {

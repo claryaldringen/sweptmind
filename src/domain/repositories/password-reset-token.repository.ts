@@ -8,9 +8,15 @@ export interface IPasswordResetTokenRepository {
   /** The user a still valid token belongs to; the token stays usable. */
   findUserId(tokenHash: string, now: Date): Promise<string | null>;
   /**
-   * Uses the token up: returns its user and deletes it in one step, so of two requests
-   * with the same token only one gets the user. null = unknown, expired or already used.
+   * Uses the token up and stores the user's new password hash – both or neither. Of two
+   * requests with the same token only one changes the password; if storing the password
+   * fails, the token stays usable. Returns the user, null = the token is unknown, expired
+   * or already used (or its account no longer exists).
    */
-  consume(tokenHash: string, now: Date): Promise<string | null>;
+  consumeAndSetPassword(
+    tokenHash: string,
+    now: Date,
+    hashedPassword: string,
+  ): Promise<string | null>;
   deleteForUser(userId: string): Promise<void>;
 }

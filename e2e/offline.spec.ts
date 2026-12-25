@@ -5,10 +5,8 @@ test.describe("Offline changes", () => {
   // Requests that fail while the browser is offline are logged by the browser and by the
   // app's error link – that is the situation under test, not a defect
   test.use({
-    // "Missing field createTask": a mutation queued offline is answered without data unless it
-    // has an optimisticResponse; Apollo logs that in development builds
     allowedConsoleErrors:
-      /net::ERR_(INTERNET_DISCONNECTED|FAILED)|\[Network error\]|Failed to fetch|Missing field '%s' while writing result %o createTask/,
+      /net::ERR_(INTERNET_DISCONNECTED|FAILED)|\[Network error\]|Failed to fetch/,
   });
 
   test("tasks created and completed offline are synced exactly once", async ({
@@ -51,12 +49,18 @@ test.describe("Offline changes", () => {
 
     // Back online: the queue is replayed (a moment after the browser reports the connection)
     await context.setOffline(false);
+    // The banner turns to "syncing" at once and stays until the queue is empty – it must
+    // not disappear while changes are still waiting to be sent
+    await expect(page.getByText(/Syncing/)).toBeVisible();
+    await expect(page.getByText("You're offline")).toHaveCount(0);
     const synced = [
       [existing, true],
       [offlineDone, true],
       [offlineOpen, false],
     ].sort();
-    await expect.poll(storedState, { timeout: 20_000 }).toEqual(synced);
+    // Whenever the banner is gone, everything has reached the server
+    await expect(page.getByText(/Syncing/)).toHaveCount(0, { timeout: 20_000 });
+    expect(await storedState()).toEqual(synced);
     await expect(page.getByText(/You're offline|Syncing|pending changes/)).toHaveCount(0);
     await expect(page.getByRole("alert").filter({ hasText: "could not be saved" })).toHaveCount(0);
     const expectState = async () => expect(await storedState()).toEqual(synced);
