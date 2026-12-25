@@ -2,12 +2,12 @@
 
 Záloha z `scripts/ops/backup.sh` je složka `/var/backups/sweptmind/<čas v UTC>/`:
 
-| Soubor | Co to je |
-| --- | --- |
-| `db.dump` | `pg_dump --format=custom --no-owner --no-privileges` databáze `sweptmind` |
-| `uploads.tar.gz` | složka s přílohami (v archivu jako `sweptmind-uploads/…`) |
-| `SHA256SUMS` | kontrolní součty obou souborů |
-| `MANIFEST` | čas, databáze, verze `pg_dump`, commit aplikace v době zálohy |
+| Soubor           | Co to je                                                                  |
+| ---------------- | ------------------------------------------------------------------------- |
+| `db.dump`        | `pg_dump --format=custom --no-owner --no-privileges` databáze `sweptmind` |
+| `uploads.tar.gz` | složka s přílohami (v archivu jako `sweptmind-uploads/…`)                 |
+| `SHA256SUMS`     | kontrolní součty obou souborů                                             |
+| `MANIFEST`       | čas, databáze, verze `pg_dump`, commit aplikace v době zálohy             |
 
 Příkazy pro dump a obnovu byly vyzkoušené na lokálním PostgreSQL 16 (pomocná databáze): záloha skriptem → smazání databáze → obnova níže uvedeným `pg_restore` → stejné počty řádků, indexů a omezení, a `drizzle-kit push` proti obnovené databázi hlásil „No changes detected“. Na serveru vyzkoušené nejsou – **první zkoušku obnovy (část A) udělej hned po zapnutí záloh**, ne až bude potřeba.
 
@@ -39,6 +39,8 @@ find /tmp/restore-test -type f | wc -l     # porovnej s: find /opt/sweptmind-upl
 sudo -u postgres dropdb sweptmind_restore_test
 rm -r /tmp/restore-test
 ```
+
+Když `pg_restore` hlásí `unsupported version … in file header`, je starší než `pg_dump`, který zálohu psal (řádek `pg_dump=` v `MANIFEST`) – použij stejnou verzi, např. `/usr/lib/postgresql/17/bin/pg_restore`. Dump psaný verzí 17 jde do serveru 16 obnovit jen bez `--exit-on-error --single-transaction` (jediná chyba `unrecognized configuration parameter "transaction_timeout"` je neškodná); to se týká zálohy `pre-2026-12`, zálohy z `backup.sh` píše `pg_dump` ve verzi serveru. Zkouška obnovy proběhla 25. 12. 2026.
 
 (`sudo -u postgres` předpokládá běžnou instalaci, kde má systémový uživatel `postgres` přístup přes peer auth. Jinak použij `psql`/`pg_restore` s `--dbname="$DATABASE_URL"` na úrovni serveru – `createdb` vyžaduje právo `CREATEDB`.)
 

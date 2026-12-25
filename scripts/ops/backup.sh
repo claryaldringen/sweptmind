@@ -115,10 +115,23 @@ trap cleanup EXIT
 find "$BACKUP_DIR" -maxdepth 1 -type d -name '.partial-*' -exec rm -rf -- {} +
 mkdir "$WORK"
 
+# A dump written by a newer pg_dump does not restore cleanly into an older server, and Debian's
+# wrapper picks the newest installed client for a TCP connection – so use the server's own version
+# when its binaries are installed.
+PG_DUMP=pg_dump
+PG_RESTORE=pg_restore
+if command -v psql >/dev/null; then
+  server_major="$(psql -XAtc 'SHOW server_version_num' 2>/dev/null | cut -c1-2 || true)"
+  if [[ "$server_major" =~ ^[0-9]+$ && -x "/usr/lib/postgresql/$server_major/bin/pg_dump" ]]; then
+    PG_DUMP="/usr/lib/postgresql/$server_major/bin/pg_dump"
+    PG_RESTORE="/usr/lib/postgresql/$server_major/bin/pg_restore"
+  fi
+fi
+
 log "dumping database $PGDATABASE"
-pg_dump --format=custom --no-owner --no-privileges --file="$WORK/db.dump"
+"$PG_DUMP" --format=custom --no-owner --no-privileges --file="$WORK/db.dump"
 # A dump that cannot be listed is not a backup.
-pg_restore --list "$WORK/db.dump" >/dev/null
+"$PG_RESTORE" --list "$WORK/db.dump" >/dev/null
 
 log "archiving $UPLOADS_PATH"
 tar_status=0
@@ -139,7 +152,7 @@ fi
     echo "created_utc=$STAMP"
     echo "database=$PGDATABASE"
     echo "uploads_path=$UPLOADS_PATH"
-    echo "pg_dump=$(pg_dump --version)"
+    echo "pg_dump=$("$PG_DUMP" --version)"
     echo "app_commit=$(git -C "$APP_DIR" rev-parse HEAD 2>/dev/null || echo unknown)"
   } >MANIFEST
 )
