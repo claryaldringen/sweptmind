@@ -294,6 +294,100 @@ describe("SyncManager", () => {
     expect(listener).toHaveBeenLastCalledWith({ state: "idle", pendingCount: 1, failedCount: 0 });
   });
 
+  describe("state shown to the user", () => {
+    it("is syncing from the moment the connection is back until the replay has finished", async () => {
+      await queueOffline(manager, "a", "b");
+      let finishRefetch: () => void = () => {};
+      client.refetchQueries.mockImplementationOnce(
+        () => new Promise((resolve) => (finishRefetch = () => resolve([]))),
+      );
+      const seen: Array<{ state: string; pendingCount: number }> = [];
+      manager.subscribe(({ state, pendingCount }) => seen.push({ state, pendingCount }));
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        manager.handleOnline();
+
+        // The replay waits out its debounce, but the user already sees the sync
+        expect(seen).toEqual([{ state: "syncing", pendingCount: 2 }]);
+        expect(client.mutate).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1_900);
+        expect(client.mutate).not.toHaveBeenCalled();
+        expect(manager.getSnapshot().state).toBe("syncing");
+
+        // Queue sent, the final refetch still runs
+        await vi.advanceTimersByTimeAsync(300);
+        expect(replayedNames(client)).toEqual(["a", "b"]);
+        expect(client.refetchQueries).toHaveBeenCalledTimes(1);
+        expect(manager.getSnapshot()).toEqual({
+          state: "syncing",
+          pendingCount: 0,
+          failedCount: 0,
+        });
+
+        finishRefetch();
+        await vi.advanceTimersByTimeAsync(100);
+        expect(manager.getSnapshot()).toEqual({ state: "idle", pendingCount: 0, failedCount: 0 });
+        expect(seen.slice(0, -1).every((snapshot) => snapshot.state === "syncing")).toBe(true);
+        expect(seen.at(-1)).toEqual({ state: "idle", pendingCount: 0 });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("is idle while offline – the queue waits, nothing is being sent", async () => {
+      await queueOffline(manager, "a");
+      online = false;
+
+      expect(manager.getSnapshot()).toEqual({ state: "idle", pendingCount: 1, failedCount: 0 });
+    });
+
+    it("starts a fresh attempt instead of showing the old failure when the connection is back", async () => {
+      await queueOffline(manager, "a");
+      client.mutate.mockRejectedValueOnce(networkError());
+      await manager.replay();
+      expect(manager.getSnapshot().state).toBe("error");
+
+      manager.handleOnline();
+
+      expect(manager.getSnapshot()).toEqual({ state: "syncing", pendingCount: 1, failedCount: 0 });
+    });
+
+    it("stays syncing and sends a mutation queued while the previous replay was finishing", async () => {
+      await queueOffline(manager, "a");
+      let finishRefetch: () => void = () => {};
+      client.refetchQueries.mockImplementationOnce(
+        () => new Promise((resolve) => (finishRefetch = () => resolve([]))),
+      );
+      const seen: Array<{ state: string; pendingCount: number }> = [];
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const first = manager.replay();
+        await vi.advanceTimersByTimeAsync(100);
+        expect(client.refetchQueries).toHaveBeenCalledTimes(1);
+        manager.subscribe(({ state, pendingCount }) => seen.push({ state, pendingCount }));
+
+        // Queued after the replay's last look at the queue; its own replay timer fires
+        // while the first replay still runs
+        const queued = manager.enqueue("b", DOC("b"), { id: "b" });
+        await vi.advanceTimersByTimeAsync(2_100);
+        await queued;
+        expect(replayedNames(client)).toEqual(["a"]);
+
+        finishRefetch();
+        await vi.advanceTimersByTimeAsync(100);
+        await first;
+        await vi.advanceTimersByTimeAsync(100);
+
+        expect(replayedNames(client)).toEqual(["a", "b"]);
+        expect(manager.getSnapshot()).toEqual({ state: "idle", pendingCount: 0, failedCount: 0 });
+        expect(seen.filter((s) => s.state === "idle" && s.pendingCount > 0)).toEqual([]);
+        expect(seen.slice(0, -1).every((snapshot) => snapshot.state === "syncing")).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   describe("idempotency key", () => {
     const sentKeys = () =>
       client.mutate.mock.calls.map(([options]) => options.context.headers["x-idempotency-key"]);

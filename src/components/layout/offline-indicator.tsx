@@ -47,9 +47,13 @@ export function OfflineIndicator() {
       </div>
     ) : null;
 
-  if (isOnline && syncState === "idle") return failedNotice;
+  // Changes still in the queue count as syncing even before the replay starts – the banner
+  // must not disappear between "back online" and the queue being empty
+  const syncing = syncState === "syncing" || (syncState === "idle" && pendingCount > 0);
 
-  if (isOnline && syncState === "syncing") {
+  if (isOnline && !syncing && syncState === "idle") return failedNotice;
+
+  if (isOnline && syncing) {
     return (
       <>
         {failedNotice}
