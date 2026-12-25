@@ -8,10 +8,12 @@ import {
   useState,
   useCallback,
   useRef,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { gql } from "@apollo/client";
 import { useQuery, useApolloClient } from "@apollo/client/react";
+import { createLiveEntityList } from "@/lib/apollo/live-entities";
 import { useCacheReady, useSyncState } from "@/lib/apollo/provider";
 import { createRefetchThrottle } from "@/lib/apollo/refetch-throttle";
 import { detectTimeConflicts } from "@/lib/time-conflicts";
@@ -193,6 +195,14 @@ const GET_COMPLETED_TASKS = gql`
       }
       hasMore
     }
+  }
+`;
+
+/** Reads one task out of the cache, with the task entity as the root (see live-entities) */
+const CACHED_TASK = gql`
+  ${APP_TASK_FIELDS}
+  query CachedTask {
+    ...AppTaskFields
   }
 `;
 
@@ -378,14 +388,26 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   // Phase 2: completed tasks (loaded after phase 1, paginated)
   const apolloClient = useApolloClient();
-  const [completedTasks, setCompletedTasks] = useState<AppTask[]>([]);
+  // The pages are loaded outside a watched query. `loadedCompleted` says which tasks were
+  // loaded and in what order; what is shown is read from the cache (`completedTasks`),
+  // so a completed task edited, deleted or un-completed changes here at once.
+  const [loadedCompleted, setCompletedTasks] = useState<AppTask[]>([]);
+  const liveCompleted = useMemo(
+    () => createLiveEntityList(apolloClient.cache, "Task", CACHED_TASK, loadedCompleted),
+    [apolloClient, loadedCompleted],
+  );
+  const completedTasks = useSyncExternalStore(
+    liveCompleted.subscribe,
+    liveCompleted.getSnapshot,
+    liveCompleted.getSnapshot,
+  );
   const [hasMoreCompleted, setHasMoreCompleted] = useState(true);
   const [completedLoaded, setCompletedLoaded] = useState(false);
   const completedLoadingRef = useRef(false);
   const completedCountRef = useRef(0);
   useEffect(() => {
-    completedCountRef.current = completedTasks.length;
-  }, [completedTasks.length]);
+    completedCountRef.current = loadedCompleted.length;
+  }, [loadedCompleted.length]);
 
   const [focusThrottle] = useState(() => createRefetchThrottle(FOCUS_REFETCH_INTERVAL_MS));
 
@@ -449,11 +471,18 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     }
   }, [appData, completedLoaded, loadCompletedTasks]);
 
-  // Fetch more completed tasks (for infinite scroll)
+  // Fetch more completed tasks (for infinite scroll). The next page starts after the
+  // loaded tasks that are still completed: one deleted or un-completed since is no longer
+  // in the server's list, and counting it would skip a task. (Starting too early is
+  // harmless – tasks already loaded are not added twice.)
+  const stillCompletedCount = useMemo(
+    () => completedTasks.filter((t) => t.isCompleted).length,
+    [completedTasks],
+  );
   const fetchMoreCompleted = useCallback(() => {
     if (!hasMoreCompleted) return;
-    loadCompletedTasks(completedTasks.length);
-  }, [hasMoreCompleted, completedTasks.length, loadCompletedTasks]);
+    loadCompletedTasks(stillCompletedCount);
+  }, [hasMoreCompleted, stillCompletedCount, loadCompletedTasks]);
 
   // Merge active + completed into a single array
   const allTasks = useMemo(() => {
