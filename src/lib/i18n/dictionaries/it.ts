@@ -48,7 +48,7 @@ export const it: Dictionary = {
   },
   passwordReset: {
     unavailable:
-      "Il recupero della password via e-mail al momento non è disponibile – l'app non ha l'invio delle e-mail configurato. Se il tuo account è collegato a Google, accedi con Google.",
+      "Il recupero della password via email al momento non è disponibile – nell'app non è configurato l'invio delle email. Se il tuo account è collegato a Google, accedi con Google.",
     tooManyRequests: "Troppe richieste di recupero della password. Riprova più tardi.",
     mailSubject: "Reimposta la password di SweptMind",
     mailIntro:
@@ -56,7 +56,7 @@ export const it: Dictionary = {
     mailAction: "Imposta una nuova password",
     mailExpiry: "Il link è valido per {minutes} minuti e può essere usato una sola volta.",
     mailIgnore:
-      "Se non hai chiesto tu di reimpostare la password, ignora questa e-mail – nel tuo account non è cambiato nulla.",
+      "Se non hai chiesto tu di reimpostare la password, ignora questa email – nel tuo account non è cambiato nulla.",
     mailNoPasswordBody:
       "Qualcuno – molto probabilmente tu – ha chiesto di reimpostare la password del tuo account SweptMind. Questo account però non ha una password – accedi con Google.",
     mailNoPasswordAction: "Accedi a SweptMind",
@@ -159,7 +159,7 @@ export const it: Dictionary = {
     importEmpty: "Il file CSV non contiene attività.",
     importTaskCount: "{count} attività",
     importInvalidDates:
-      "Non è stato possibile leggere la data di {count} attività (ad es. «{example}») – verranno importate senza scadenza.",
+      "Non è stato possibile leggere la data di {count} attività (ad es. “{example}”) – verranno importate senza scadenza.",
     importListCount: "{count} liste",
     importConfirm: "Importa",
     importing: "Importazione...",
@@ -397,11 +397,11 @@ export const it: Dictionary = {
   },
   cliAuth: {
     title: "Accesso a SweptMind CLI",
-    confirm: "Autorizzare SweptMind CLI ad accedere all’account {user}?",
+    confirm: "Autorizzare SweptMind CLI ad accedere all'account {user}?",
     description:
-      "Lo strumento da riga di comando su questo computer avrà accesso alle tue attività e liste. Continua solo se hai appena eseguito “sm login”. Puoi revocare l’accesso in qualsiasi momento nelle Impostazioni.",
+      "Lo strumento da riga di comando su questo computer avrà accesso alle tue attività e liste. Continua solo se hai appena eseguito “sm login”. Puoi revocare l'accesso in qualsiasi momento nelle Impostazioni.",
     authorize: "Autorizza",
-    authorizing: "Autorizzazione…",
+    authorizing: "Autorizzazione in corso…",
     cancel: "Annulla",
     invalidRequest:
       "Questo link di accesso non è valido. Esegui di nuovo “sm login” nel terminale.",
@@ -557,8 +557,8 @@ export const it: Dictionary = {
     nextCheckIn: "Prossimo controllo tra {seconds}s",
     planMonth: "1 mese",
     planYear: "1 anno",
-    buy: "Continua al pagamento",
-    extend: "Estendi Premium",
+    buy: "Vai al pagamento",
+    extend: "Prolunga Premium",
     extendDesc:
       "Il nuovo periodo inizia quando finisce quello attuale: pagando in anticipo non perdi nulla.",
     prepaidInfo: "Un pagamento unico con bonifico o carta. Nulla si rinnova automaticamente.",
@@ -694,13 +694,13 @@ export const it: Dictionary = {
   },
   shareNotifications: {
     taskSharedTitle: "Nuova attività condivisa",
-    taskSharedBody: "Un'attività è stata condivisa con te: «{title}»",
+    taskSharedBody: "Un'attività è stata condivisa con te: “{title}”",
     taskUpdatedTitle: "Attività condivisa aggiornata",
-    taskUpdatedBody: "La data di «{title}» è cambiata",
+    taskUpdatedBody: "La scadenza di “{title}” è cambiata",
     ownerCompletedTitle: "Attività condivisa completata",
-    ownerCompletedBody: "Il proprietario ha completato «{title}»",
+    ownerCompletedBody: "Il proprietario ha completato “{title}”",
     ownerDeletedTitle: "Attività condivisa eliminata",
-    ownerDeletedBody: "Il proprietario ha eliminato «{title}»",
+    ownerDeletedBody: "Il proprietario ha eliminato “{title}”",
     inviteAcceptedTitle: "Invito accettato",
     inviteAcceptedBody: "{name} ha accettato il tuo invito a collegarti",
   },
@@ -745,13 +745,13 @@ export const it: Dictionary = {
     notFound: "Questo elemento non esiste più – forse nel frattempo è stato eliminato.",
     validation: "Impossibile salvare la modifica – i dati inseriti non sono validi.",
     conflict: "Questa modifica non è possibile in questo momento. Ricarica la pagina e riprova.",
-    dueDateEndBeforeStart: "La fine della scadenza non può precedere il suo inizio.",
+    dueDateEndBeforeStart: "La data di fine non può precedere quella di inizio.",
     circularDependency:
-      "Le attività si aspetterebbero a vicenda – questa dipendenza non può essere impostata.",
+      "Le attività resterebbero in attesa l'una dell'altra – questa dipendenza non può essere impostata.",
     inviteUsed: "Questo invito è già stato utilizzato.",
     inviteExpired: "Questo invito è scaduto.",
-    selfConnection: "Non puoi collegarti con te stesso.",
-    alreadyConnected: "Sei già collegato con questo utente.",
-    notConnected: "Non sei collegato con questo utente.",
+    selfConnection: "Non puoi collegarti con il tuo stesso account.",
+    alreadyConnected: "Questo utente è già tra i tuoi collegamenti.",
+    notConnected: "Questo utente non è tra i tuoi collegamenti.",
   },
 };

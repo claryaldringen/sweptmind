@@ -44,7 +44,7 @@ export const de: Dictionary = {
     invalidResetToken: "Der Link zum Zurücksetzen des Passworts ist ungültig oder abgelaufen.",
     showPassword: "Passwort anzeigen",
     hidePassword: "Passwort verbergen",
-    tooManyAttempts: "Zu viele Anmeldeversuche. Versuche es in einer Weile erneut.",
+    tooManyAttempts: "Zu viele Anmeldeversuche. Versuche es in Kürze erneut.",
   },
   passwordReset: {
     unavailable:
@@ -399,8 +399,8 @@ export const de: Dictionary = {
     otherAccount: "Anderes Konto verwenden",
   },
   cliAuth: {
-    title: "Anmeldung bei SweptMind CLI",
-    confirm: "SweptMind CLI den Zugriff auf das Konto {user} erlauben?",
+    title: "Anmeldung bei der SweptMind CLI",
+    confirm: "Der SweptMind CLI den Zugriff auf das Konto {user} erlauben?",
     description:
       "Das Kommandozeilenprogramm auf diesem Computer erhält Zugriff auf deine Aufgaben und Listen. Fahre nur fort, wenn du gerade „sm login“ ausgeführt hast. Den Zugriff kannst du jederzeit in den Einstellungen widerrufen.",
     authorize: "Erlauben",
@@ -562,7 +562,7 @@ export const de: Dictionary = {
     buy: "Weiter zur Zahlung",
     extend: "Premium verlängern",
     extendDesc:
-      "Der neue Zeitraum beginnt, wenn der aktuelle endet – früh zu zahlen kostet dich nichts.",
+      "Der neue Zeitraum schließt an das Ende des aktuellen an – wenn du früher zahlst, verlierst du nichts.",
     prepaidInfo:
       "Einmalige Zahlung per Überweisung oder Karte. Nichts verlängert sich automatisch.",
     paymentMethodPrepaid: "Vorausbezahlt",
@@ -595,7 +595,7 @@ export const de: Dictionary = {
     aiCallIntentNoContacts: "Öffne die Kontakte auf deinem Handy",
     aiCallIntentFindNumber: "Nummer in den Kontakten suchen",
     aiCallIntentContactsHint:
-      "SweptMind schaut nur in die Kontakte deines Handys, um die Nummer zu finden. Die Kontakte bleiben auf dem Handy – nichts wird gesendet.",
+      "SweptMind schaut in die Kontakte deines Handys nur, um die Nummer zu finden. Die Kontakte bleiben auf dem Handy – es wird nichts irgendwohin gesendet.",
     aiCallIntentNoMatch: "Niemand mit diesem Namen in deinen Kontakten",
     aiCallIntentCall: "Anrufen",
     aiShoppingTitle: "Einkaufsliste aufteilen",
@@ -706,7 +706,7 @@ export const de: Dictionary = {
     ownerDeletedTitle: "Geteilte Aufgabe gelöscht",
     ownerDeletedBody: "Der Besitzer hat „{title}“ gelöscht",
     inviteAcceptedTitle: "Einladung angenommen",
-    inviteAcceptedBody: "{name} hat deine Einladung angenommen",
+    inviteAcceptedBody: "{name} hat deine Einladung zum Verbinden angenommen",
   },
   deleteAccount: {
     title: "Konto löschen",
@@ -749,9 +749,9 @@ export const de: Dictionary = {
     notFound: "Dieser Eintrag existiert nicht mehr – vielleicht wurde er inzwischen gelöscht.",
     validation: "Die Änderung konnte nicht gespeichert werden – die Eingaben sind ungültig.",
     conflict: "Diese Änderung ist gerade nicht möglich. Lade die Seite neu und versuche es erneut.",
-    dueDateEndBeforeStart: "Das Ende des Termins darf nicht vor seinem Beginn liegen.",
+    dueDateEndBeforeStart: "Das Enddatum darf nicht vor dem Beginn liegen.",
     circularDependency:
-      "Die Aufgaben würden aufeinander warten – diese Abhängigkeit lässt sich nicht setzen.",
+      "Die Aufgaben würden aufeinander warten – diese Abhängigkeit kann nicht festgelegt werden.",
     inviteUsed: "Diese Einladung wurde bereits verwendet.",
     inviteExpired: "Diese Einladung ist abgelaufen.",
     selfConnection: "Du kannst dich nicht mit dir selbst verbinden.",
