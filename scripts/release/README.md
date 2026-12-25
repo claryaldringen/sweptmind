@@ -1,5 +1,7 @@
 # Vydání 2026-12 – postup na serveru
 
+> **Nasazeno 25. 12. 2026** (commit `008ed6e`; kroky 1–9, schéma neinteraktivní cestou, příprava dat neměnila žádný řádek). Zbývá krok 10 – úklid schématu `release_2026_12` – a případně přechod na migrace. Záloha před vydáním je v `/var/backups/sweptmind/pre-2026-12` (včetně kopie původního `.env.local`).
+
 Tohle vydání mění schéma databáze, takže ho nejde nasadit jen přes `git pull && yarn build`. Všechny kroky pouštíš ručně na serveru v `/opt/sweptmind`; nic z téhle složky se samo nespouští.
 
 ## Co se ve schématu mění (oproti `main`)

@@ -200,6 +200,8 @@ scripts/                   # seed.ts, seed-gtd.ts, generování ikon
   ```bash
   ssh root@204.168.176.128 "cd /opt/sweptmind && git pull && yarn install && yarn build && pm2 restart sweptmind"
   ```
+  Po změně `.env.local` nestačí `pm2 restart sweptmind` (pm2 si drží staré prostředí) – použij `pm2 restart ecosystem.config.cjs --only sweptmind --update-env`.
+- **Zálohy:** od 25. 12. 2026 běží denně `sweptmind-backup.timer` (3:20 UTC) do `/var/backups/sweptmind/` (14 posledních; obnova vyzkoušená podle `scripts/ops/restore.md`). Kopie mimo server zatím není nastavená.
 - **Skripty pro server** (`scripts/ops/`, popis v `scripts/ops/README.md`; pouští se ručně na serveru, samy se nenasadí): `backup.sh` (dump DB + přílohy, retence, volitelně kopie mimo server; systemd jednotky v `scripts/ops/systemd/`, obnova v `restore.md`) a `deploy.sh` (build stranou v `/opt/sweptmind-build`, při změně schématu se zastaví, kontrola `/api/health` + `/api/version`, `--rollback`). Dokud nejsou na serveru vyzkoušené, platí postup výše.
 
 ## Mobilní roadmap
