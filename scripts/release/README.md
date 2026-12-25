@@ -4,15 +4,15 @@ Tohle vydání mění schéma databáze, takže ho nejde nasadit jen přes `git 
 
 ## Co se ve schématu mění (oproti `main`)
 
-| Změna | Potřebuje přípravu dat? |
-| --- | --- |
+| Změna                                                                                                                                                   | Potřebuje přípravu dat?    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
 | Cizí klíče `users.calendar_target_list_id`, `users.google_calendar_target_list_id`, `users.sharing_default_list_id` → `lists.id` (`ON DELETE SET NULL`) | ano – ID smazaných seznamů |
-| Unikátní index `subscriptions_stripe_subscription_id_key` (místo obyčejného `subscriptions_stripe_subscription_id_idx`) | ano – duplicity |
-| Unikátní index `shared_tasks_source_connection_key` na `(source_task_id, connection_id)` | ano – duplicity |
-| Nové tabulky `payment_requests`, `payment_credits`, `idempotency_keys`, nové typy `payment_request_kind`, `payment_request_status` | ne |
-| Nová hodnota `prepaid` v typu `payment_method` | ne |
-| Nové sloupce `subscriptions.cancel_at_period_end` (default `false`), `subscriptions.stripe_event_at` | ne |
-| Smazaná tabulka `fio_api_calls` | ne (jeden technický řádek) |
+| Unikátní index `subscriptions_stripe_subscription_id_key` (místo obyčejného `subscriptions_stripe_subscription_id_idx`)                                 | ano – duplicity            |
+| Unikátní index `shared_tasks_source_connection_key` na `(source_task_id, connection_id)`                                                                | ano – duplicity            |
+| Nové tabulky `payment_requests`, `payment_credits`, `idempotency_keys`, nové typy `payment_request_kind`, `payment_request_status`                      | ne                         |
+| Nová hodnota `prepaid` v typu `payment_method`                                                                                                          | ne                         |
+| Nové sloupce `subscriptions.cancel_at_period_end` (default `false`), `subscriptions.stripe_event_at`                                                    | ne                         |
+| Smazaná tabulka `fio_api_calls`                                                                                                                         | ne (jeden technický řádek) |
 
 Přípravu dat dělá `2026-12-pre-push.sql`. Pravidla, podle kterých opravuje:
 
@@ -67,9 +67,16 @@ V tabulce „AFTER“ musí být všude 0 a na konci „Committed.“.
 
 ### 5. Schéma
 
+Bez dotazů (ověřeno 25. 12. 2026 na kopii produkčního schématu – `db:push` pak skončí `Changes applied` a druhý běh `No changes detected`):
+
 ```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/release/2026-12-new-tables.sql
 yarn db:push
 ```
+
+`2026-12-new-tables.sql` založí tři nové tabulky a smaže `fio_api_calls` v jedné transakci, takže drizzle-kit nemá na co se ptát a doplní jen cizí klíče, indexy, sloupce a hodnotu výčtu. Když se přesto zeptá, zvol `No, abort` a podívej se proč.
+
+Druhá možnost je samotný `yarn db:push` s ručními odpověďmi:
 
 drizzle-kit se zeptá na každou novou tabulku a jednou na smazání. Na kopii schématu z `main` byly ověřené tři dotazy níže; od té doby přibyla tabulka `idempotency_keys`, takže čekej ještě jeden dotaz stejného druhu jako 1 a 2 (`Is idempotency_keys table created or renamed…` → první možnost **`+ idempotency_keys  create table`**, Enter):
 
