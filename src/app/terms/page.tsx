@@ -19,7 +19,7 @@ export default function TermsPage() {
       </Link>
 
       <h1 className="mb-8 text-3xl font-bold">Terms of Service</h1>
-      <p className="text-muted-foreground mb-8 text-sm">Last updated: March 16, 2026</p>
+      <p className="text-muted-foreground mb-8 text-sm">Last updated: December 25, 2026</p>
 
       <div className="prose dark:prose-invert max-w-none space-y-6 text-sm leading-relaxed">
         <section>
@@ -81,8 +81,8 @@ export default function TermsPage() {
         <section>
           <h2 className="mb-3 text-xl font-semibold">6. Third-Party Integrations</h2>
           <p>
-            SweptMind integrates with third-party services such as Google Calendar, Google Contacts,
-            and Facebook Login. When you connect these services:
+            SweptMind integrates with third-party services such as Google sign-in and Google
+            Calendar. When you connect these services:
           </p>
           <ul className="list-disc space-y-1 pl-6">
             <li>You authorize SweptMind to access data from those services as described</li>
