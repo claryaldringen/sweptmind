@@ -2,7 +2,9 @@ import { test, expect } from "./fixtures";
 import {
   addTask,
   createTaskViaApi,
+  detailPanel,
   gql,
+  openTaskDetail,
   serverTasks,
   taskRow,
   visibleTaskTitles,
@@ -69,6 +71,64 @@ test.describe("Task state survives a reload", () => {
         [keep, false],
       ].sort(),
     );
+  });
+
+  // Completed tasks are loaded in pages, apart from the active set. A change to one of
+  // them must show in the list at once, not only after the next reload.
+  test("a completed task edited or deleted from its page changes in the list at once", async ({
+    page,
+    list,
+  }) => {
+    const stamp = Date.now();
+    const keep = `Keep ${stamp}`;
+    const done = `Done ${stamp}`;
+    const renamed = `Done renamed ${stamp}`;
+
+    await addTask(page, keep);
+    await addTask(page, done);
+    const completed = waitForMutation(page, "ToggleTaskCompleted");
+    await taskRow(page, done).getByRole("checkbox").click();
+    await completed;
+    await expect(page.getByRole("button", { name: "Completed (1)" })).toBeVisible();
+
+    // After a reload the task comes from a page of completed tasks
+    await page.reload();
+    await expect(taskRow(page, keep)).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Completed (1)" }).click();
+    await expect(taskRow(page, done).getByRole("checkbox")).toBeChecked();
+
+    // Rename it in the detail panel
+    const panel = await openTaskDetail(page, done);
+    const title = panel.locator("textarea").first();
+    await expect(title).toHaveValue(done);
+    const updated = waitForMutation(page, "UpdateTask");
+    await title.fill(renamed);
+    await title.press("Enter");
+    await updated;
+
+    await expect(taskRow(page, renamed)).toHaveCount(1);
+    await expect(taskRow(page, done)).toHaveCount(0);
+    await expect(detailPanel(page).locator("textarea").first()).toHaveValue(renamed);
+    await expect(taskRow(page, renamed).getByRole("checkbox")).toBeChecked();
+    await expect(page.getByRole("button", { name: "Completed (1)" })).toBeVisible();
+
+    await page.getByTestId("task-detail-close").click();
+    await expect(detailPanel(page)).toHaveCount(0);
+    await expect(taskRow(page, renamed)).toHaveCount(1);
+    expect((await serverTasks(page, list.id)).map((t) => t.title).sort()).toEqual(
+      [keep, renamed].sort(),
+    );
+
+    // Delete it: the row and the "Completed" section go away without a reload
+    await taskRow(page, renamed).hover();
+    await taskRow(page, renamed).getByRole("button", { name: "Delete" }).click();
+    const deleted = waitForMutation(page, "DeleteTask");
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+    await deleted;
+    await expect(taskRow(page, renamed)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Completed \(/ })).toHaveCount(0);
+    expect(await visibleTaskTitles(page)).toEqual([keep]);
   });
 
   test("a task deleted elsewhere is not resurrected from the persisted cache", async ({
