@@ -63,9 +63,27 @@ function optimisticData(operation: ApolloLink.Operation): Record<string, unknown
 }
 
 /**
+ * Answer for a queued mutation that has no optimisticResponse: every field the mutation
+ * asks for is null ("no result yet"). With `data: null` Apollo would still write the
+ * result into the cache and report each of those fields as missing (dev console noise
+ * that looks like a bug in the mutation).
+ */
+function emptyData(operation: ApolloLink.Operation): Record<string, null> {
+  const data: Record<string, null> = {};
+  for (const definition of operation.query.definitions) {
+    if (definition.kind !== "OperationDefinition") continue;
+    for (const selection of definition.selectionSet.selections) {
+      if (selection.kind === "Field") data[(selection.alias ?? selection.name).value] = null;
+    }
+  }
+  return data;
+}
+
+/**
  * Queues mutations that cannot reach the server – offline, behind older queued
  * mutations, or when the request fails on the way – and answers them with their
- * optimistic response. Apollo then writes that response into the cache as the
+ * optimistic response (without one, with null for every field – callers must not expect
+ * the created object back). Apollo then writes that response into the cache as the
  * mutation result (and runs `update`), so the change stays visible and persisted
  * until the replay brings the real server state.
  */
@@ -91,7 +109,7 @@ export function createOfflineLink(sync: QueueTarget): ApolloLink {
         operation.variables,
         idempotencyKey,
       );
-      return { data: optimisticData(operation) };
+      return { data: optimisticData(operation) ?? emptyData(operation) };
     };
 
     if (sync.shouldQueue()) {

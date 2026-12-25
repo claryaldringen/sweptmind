@@ -12,10 +12,8 @@ const KNOWN_NOISE: RegExp[] = [
   /Download the React DevTools/,
   /\[Fast Refresh\]/,
   // A full page navigation aborts requests in flight: Auth.js logs its aborted session
-  // fetch, and the aborted "report my time zone" mutation is answered from the offline
-  // queue without data (Apollo logs the missing field). Neither reaches the user.
+  // fetch. It does not reach the user.
   /ClientFetchError: Failed to fetch/,
-  /Missing field '%s' while writing result %o updateClientSettings/,
 ];
 
 export interface TestList {
