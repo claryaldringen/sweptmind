@@ -20,10 +20,7 @@ export type PasswordResetMail =
 /** Writes the e-mail in the recipient's language; the service only says what to announce. */
 export type PasswordResetMailComposer = (mail: PasswordResetMail) => Omit<MailMessage, "to">;
 
-export interface PasswordResetUserStore extends Pick<
-  IUserRepository,
-  "findByEmail" | "updatePassword"
-> {
+export interface PasswordResetUserStore extends Pick<IUserRepository, "findByEmail"> {
   /** Language reported by the user's client (null = unknown) */
   getLocale(userId: string): Promise<string | null>;
 }
@@ -123,11 +120,13 @@ export class PasswordResetService {
     if ((await this.deps.tokens.findUserId(tokenHash, this.now())) === null) return false;
     const hashedPassword = await this.deps.hasher.hash(newPassword);
 
-    // Only the request that actually takes the token may change the password
-    const userId = await this.deps.tokens.consume(tokenHash, this.now());
-    if (userId === null) return false;
-
-    await this.deps.users.updatePassword(userId, hashedPassword);
-    return true;
+    // One atomic step: only the request that actually takes the token changes the
+    // password, and a failure leaves both the token and the old password in place
+    const userId = await this.deps.tokens.consumeAndSetPassword(
+      tokenHash,
+      this.now(),
+      hashedPassword,
+    );
+    return userId !== null;
   }
 }
