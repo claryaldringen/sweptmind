@@ -2,45 +2,11 @@ import { app, BrowserWindow, ipcMain, Menu, shell } from "electron";
 import { execFile } from "child_process";
 import * as path from "path";
 import { BUILD_HASH, BUILD_TIME } from "./build-info";
+import { APP_URL, allowsNavigation, isAppUrl } from "./navigation";
 import { checkForUpdates, scheduleUpdateChecks, updateMenuLabel } from "./updater";
-
-const APP_URL = "https://sweptmind.com";
-const APP_ORIGIN = new URL(APP_URL).origin;
-
-/**
- * Pages the main window may pass through besides the app, because the app sends the user
- * there and they come back by a redirect: sign-in (Google, Facebook), Google Calendar
- * consent and Stripe checkout / customer portal. They get no permissions and no IPC.
- * Everything else opens in the system browser.
- */
-const FLOW_HOSTS: RegExp[] = [
-  /^accounts\.google\.[a-z.]+$/,
-  /^accounts\.youtube\.com$/, // Google sets its cookies through it while signing in
-  /^([a-z0-9-]+\.)?facebook\.com$/,
-  /^(checkout|billing)\.stripe\.com$/,
-];
 
 let mainWindow: BrowserWindow | null = null;
 let isQuitting = false;
-
-function originOf(url: string): string | null {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return null;
-  }
-}
-
-const isAppUrl = (url: string): boolean => originOf(url) === APP_ORIGIN;
-
-function isFlowUrl(url: string): boolean {
-  try {
-    const { protocol, hostname } = new URL(url);
-    return protocol === "https:" && FLOW_HOSTS.some((host) => host.test(hostname));
-  } catch {
-    return false;
-  }
-}
 
 /** Hands a link to the system — web pages and e-mail only, never file: or custom schemes. */
 function openExternally(url: string): void {
@@ -74,10 +40,10 @@ function createWindow() {
 
   mainWindow.loadURL(APP_URL);
 
-  // The window shows the app and the flows it redirects through (FLOW_HOSTS); any other
-  // page — a link in a note, a compromised redirect — opens in the browser instead
+  // The window shows the app and the flows it starts (navigation.ts); any other page — a
+  // link in a note, a compromised redirect — opens in the browser instead
   const keepInApp = (event: Electron.Event, url: string) => {
-    if (isAppUrl(url) || isFlowUrl(url)) return;
+    if (allowsNavigation(mainWindow?.webContents.getURL() ?? "", url)) return;
     event.preventDefault();
     openExternally(url);
   };
@@ -107,17 +73,15 @@ function createWindow() {
   });
 
   // Geolocation + notifications for nearby detection & push — for the app's own pages only.
-  // Other pages the window passes through (FLOW_HOSTS) are granted nothing.
+  // Other pages the window passes through (navigation.ts) are granted nothing.
   const session = mainWindow.webContents.session;
-  session.setPermissionRequestHandler(
-    (webContents, permission, callback, details) => {
-      callback(
-        (permission === "geolocation" || permission === "notifications") &&
-          isAppUrl(details.requestingUrl) &&
-          isAppUrl(webContents.getURL()),
-      );
-    },
-  );
+  session.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    callback(
+      (permission === "geolocation" || permission === "notifications") &&
+        isAppUrl(details.requestingUrl) &&
+        isAppUrl(webContents.getURL()),
+    );
+  });
   // Checks (as opposed to requests) stay as permissive as Electron's default for the app
   session.setPermissionCheckHandler((_webContents, _permission, requestingOrigin) =>
     isAppUrl(requestingOrigin),
